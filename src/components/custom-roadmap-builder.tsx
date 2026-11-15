@@ -194,6 +194,26 @@ function CustomRoadmapBuilderModal({
             }
           });
         });
+
+        if (w.challenge) {
+          const parsed = parseQuestionLine(w.challenge.raw || w.challenge.title);
+          issues.push(...parsed.issues);
+
+          const key = parsed.entry.slug
+            ? `slug:${parsed.entry.slug}`
+            : parsed.entry.leetcodeId !== undefined
+            ? `lc:${parsed.entry.leetcodeId}`
+            : `title:${parsed.entry.title.toLowerCase().trim()}`;
+
+          if (seenProblems.has(key)) {
+            issues.push({
+              type: "warning",
+              message: `Duplicate problem "${w.challenge.title}" skipped in week ${w.weekNumber}.`,
+            });
+          } else {
+            seenProblems.add(key);
+          }
+        }
       });
 
       return issues;
@@ -326,6 +346,25 @@ function CustomRoadmapBuilderModal({
         );
 
         return { ...w, days: updatedDays.sort((a, b) => a.dayNumber - b.dayNumber) };
+      })
+    );
+  };
+
+  const handleChallengeChange = (weekNum: number, rawText: string) => {
+    const trimmed = rawText.trim();
+    setWeeks(
+      weeks.map((w) => {
+        if (w.weekNumber !== weekNum) return w;
+        if (!trimmed) {
+          const updated = { ...w };
+          delete updated.challenge;
+          return updated;
+        }
+        const { entry } = parseQuestionLine(trimmed);
+        return {
+          ...w,
+          challenge: entry,
+        };
       })
     );
   };
@@ -558,9 +597,9 @@ function CustomRoadmapBuilderModal({
                       </div>
                     </div>
 
-                    {/* 7 Day Boxes */}
+                    {/* 7 Day Boxes + 8th Question of the week Box */}
                     {!isCollapsed && (
-                      <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 bg-tint/10">
+                      <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-2.5 bg-tint/10">
                         {[1, 2, 3, 4, 5, 6, 7].map((dayNum) => {
                           const dayDraft = week.days.find((d) => d.dayNumber === dayNum);
                           const dayText =
@@ -620,6 +659,27 @@ function CustomRoadmapBuilderModal({
                             </div>
                           );
                         })}
+
+                        {/* Optional 8th Box: Question of the week */}
+                        <div className="rounded-lg border border-[#223528] bg-[#14221A] text-[#E8F0DF] p-2 flex flex-col gap-1.5 shadow-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-accent-orange">
+                              Question of the week
+                            </span>
+                            <span className="text-[10px] text-[#8A977E]">optional</span>
+                          </div>
+                          <p className="text-[10px] text-[#8A977E] leading-tight">
+                            Hardest question for the topic of the week (one line)
+                          </p>
+                          <Input
+                            value={week.challenge?.raw || week.challenge?.title || ""}
+                            onChange={(e) =>
+                              handleChallengeChange(week.weekNumber, e.target.value)
+                            }
+                            placeholder="e.g. Trapping Rain Water"
+                            className="h-8 text-xs px-2 rounded-md bg-[#1E2B1D] border-[#223528] text-[#E8F0DF] placeholder:text-[#8A977E] mt-auto"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

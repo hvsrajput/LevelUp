@@ -233,6 +233,14 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
           patternTag: "arrays",
           summary: "String codec",
         },
+        {
+          id: "p8",
+          title: "Trapping Rain Water",
+          difficulty: "HARD",
+          topicTags: ["Arrays & Hashing"],
+          patternTag: "arrays",
+          summary: "Rain water trapping",
+        },
       ];
 
       const res = scheduleRoadmapProblems({
@@ -241,7 +249,7 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
         level: "beginner",
       });
 
-      expect(res.items).toHaveLength(7);
+      expect(res.items).toHaveLength(8);
       expect(res.shortfalls).toHaveLength(0);
       expect(res.limitedTopicsNote).toBeNull();
     });

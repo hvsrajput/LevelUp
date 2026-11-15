@@ -332,6 +332,11 @@ enum RoadmapSource {
   CUSTOM
 }
 
+enum RoadmapItemKind {
+  DAILY
+  WEEKLY_CHALLENGE
+}
+
 model Roadmap {
   id                String        @id @default(cuid())
   title             String
@@ -366,6 +371,7 @@ model RoadmapItem {
   problemIds    Json    @default("[]") // string[] — references to Problem or CatalogProblem
   isCompleted   Boolean @default(false)
   order         Int     // ordering within the week
+  kind          RoadmapItemKind @default(DAILY)
 
   roadmapId String
   roadmap   Roadmap @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
@@ -374,6 +380,7 @@ model RoadmapItem {
   @@index([roadmapId, weekNumber])
   @@index([roadmapId, scheduledDate])
   @@index([roadmapId, weekNumber, dayIndex])
+  @@index([roadmapId, weekNumber, kind])
 }
 
 // =============================================================================

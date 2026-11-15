@@ -7,6 +7,7 @@ import {
 import { normalizeTitle, titleToSlug } from "./parser";
 import type {
   RoadmapDraft,
+  QuestionEntry,
   ResolvedDraft,
   ResolvedWeek,
   ResolvedDay,
@@ -159,6 +160,174 @@ export async function resolveDraft(
   let totalSuggested = 0;
   let totalDays = 0;
 
+  function resolveQuestionEntry(entry: QuestionEntry): ResolvedQuestionEntry {
+    totalQuestions++;
+
+    // Matching Order:
+    // 1. LeetCode number or slug
+    let matchedUser: UserProblemCandidate | undefined;
+    let matchedCatalog: CatalogProblemItem | undefined;
+    let matchSource: MatchSource | undefined;
+
+    if (entry.leetcodeId !== undefined) {
+      matchedUser = userByLcId.get(entry.leetcodeId);
+      if (!matchedUser) {
+        matchedCatalog = catalogByLcId.get(entry.leetcodeId);
+      }
+    }
+
+    if (!matchedUser && !matchedCatalog && entry.slug) {
+      const normSlug = entry.slug.toLowerCase();
+      matchedUser = userBySlug.get(normSlug);
+      if (!matchedUser) {
+        matchedCatalog = catalogBySlug.get(normSlug);
+      }
+    }
+
+    // 2. Exact normalized title match against user's own problems
+    const normTitle = normalizeTitle(entry.title);
+    if (!matchedUser && !matchedCatalog && normTitle) {
+      matchedUser = userByTitle.get(normTitle);
+    }
+
+    // 3. Exact normalized title match against catalog
+    if (!matchedUser && !matchedCatalog && normTitle) {
+      matchedCatalog = catalogByTitle.get(normTitle);
+    }
+
+    if (matchedUser) {
+      matchSource = "user";
+      totalMatched++;
+      const url = matchedUser.titleSlug
+        ? `https://leetcode.com/problems/${matchedUser.titleSlug}/`
+        : matchedUser.leetcodeQuestionId
+        ? `https://leetcode.com/problems/${titleToSlug(matchedUser.title)}/`
+        : null;
+
+      return {
+        ...entry,
+        status: "matched",
+        matchSource,
+        matchedId: matchedUser.id,
+        matchedTitle: matchedUser.title,
+        difficulty: matchedUser.difficulty,
+        url,
+        isSolved: matchedUser.status === "SOLVED",
+      };
+    }
+
+    if (matchedCatalog) {
+      matchSource = "catalog";
+      totalMatched++;
+      // Look up if user has solved a problem with this title
+      const solvedUserProblem = userByTitle.get(normalizeTitle(matchedCatalog.title));
+      const isSolved = solvedUserProblem?.status === "SOLVED";
+
+      return {
+        ...entry,
+        status: "matched",
+        matchSource,
+        matchedId: matchedCatalog.id,
+        matchedTitle: matchedCatalog.title,
+        difficulty: matchedCatalog.difficulty,
+        url: matchedCatalog.url || getLeetCodeProblemUrl(matchedCatalog.title),
+        isSolved,
+      };
+    }
+
+    // 4. No exact match: compute up to 3 "Did you mean" suggestions in memory
+    const candidatesWithScores: Array<{
+      title: string;
+      difficulty: "EASY" | "MEDIUM" | "HARD";
+      url?: string | null;
+      source: MatchSource;
+      id?: string;
+      score: number;
+    }> = [];
+
+    // Check user candidates
+    for (const up of userProblems) {
+      const score = computeTokenOverlap(entry.title, up.title);
+      if (score >= 0.25) {
+        candidatesWithScores.push({
+          id: up.id,
+          title: up.title,
+          difficulty: up.difficulty,
+          url: up.titleSlug ? `https://leetcode.com/problems/${up.titleSlug}/` : null,
+          source: "user",
+          score,
+        });
+      }
+    }
+
+    // Check catalog candidates
+    for (const cp of catalog) {
+      const score = computeTokenOverlap(entry.title, cp.title);
+      if (score >= 0.25) {
+        candidatesWithScores.push({
+          id: cp.id,
+          title: cp.title,
+          difficulty: cp.difficulty,
+          url: cp.url || getLeetCodeProblemUrl(cp.title),
+          source: "catalog",
+          score,
+        });
+      }
+    }
+
+    // Deduplicate suggestions by title
+    const uniqueSuggestionsMap = new Map<string, ProblemSuggestion & { score: number }>();
+    for (const c of candidatesWithScores) {
+      const key = normalizeTitle(c.title);
+      if (!uniqueSuggestionsMap.has(key) || uniqueSuggestionsMap.get(key)!.score < c.score) {
+        uniqueSuggestionsMap.set(key, {
+          id: c.id,
+          title: c.title,
+          difficulty: c.difficulty,
+          url: c.url,
+          source: c.source,
+          score: c.score,
+        });
+      }
+    }
+
+    const topSuggestions = Array.from(uniqueSuggestionsMap.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((s) => ({
+        id: s.id,
+        title: s.title,
+        difficulty: s.difficulty,
+        url: s.url,
+        source: s.source,
+      }));
+
+    const difficulty: "EASY" | "MEDIUM" | "HARD" = entry.difficultyTag
+      ? (entry.difficultyTag.toUpperCase() as "EASY" | "MEDIUM" | "HARD")
+      : "MEDIUM";
+
+    if (topSuggestions.length > 0) {
+      totalSuggested++;
+      return {
+        ...entry,
+        status: "suggested",
+        difficulty,
+        url: null,
+        isSolved: false,
+        suggestions: topSuggestions,
+      };
+    } else {
+      totalCustom++;
+      return {
+        ...entry,
+        status: "custom",
+        difficulty,
+        url: null,
+        isSolved: false,
+      };
+    }
+  }
+
   const resolvedWeeks: ResolvedWeek[] = [];
 
   for (const week of draft.weeks) {
@@ -166,179 +335,7 @@ export async function resolveDraft(
 
     for (const day of week.days) {
       totalDays++;
-      const resolvedQuestions: ResolvedQuestionEntry[] = [];
-
-      for (const entry of day.questions) {
-        totalQuestions++;
-
-        // Matching Order:
-        // 1. LeetCode number or slug
-        let matchedUser: UserProblemCandidate | undefined;
-        let matchedCatalog: CatalogProblemItem | undefined;
-        let matchSource: MatchSource | undefined;
-
-        if (entry.leetcodeId !== undefined) {
-          matchedUser = userByLcId.get(entry.leetcodeId);
-          if (!matchedUser) {
-            matchedCatalog = catalogByLcId.get(entry.leetcodeId);
-          }
-        }
-
-        if (!matchedUser && !matchedCatalog && entry.slug) {
-          const normSlug = entry.slug.toLowerCase();
-          matchedUser = userBySlug.get(normSlug);
-          if (!matchedUser) {
-            matchedCatalog = catalogBySlug.get(normSlug);
-          }
-        }
-
-        // 2. Exact normalized title match against user's own problems
-        const normTitle = normalizeTitle(entry.title);
-        if (!matchedUser && !matchedCatalog && normTitle) {
-          matchedUser = userByTitle.get(normTitle);
-        }
-
-        // 3. Exact normalized title match against catalog
-        if (!matchedUser && !matchedCatalog && normTitle) {
-          matchedCatalog = catalogByTitle.get(normTitle);
-        }
-
-        if (matchedUser) {
-          matchSource = "user";
-          totalMatched++;
-          const url = matchedUser.titleSlug
-            ? `https://leetcode.com/problems/${matchedUser.titleSlug}/`
-            : matchedUser.leetcodeQuestionId
-            ? `https://leetcode.com/problems/${titleToSlug(matchedUser.title)}/`
-            : null;
-
-          resolvedQuestions.push({
-            ...entry,
-            status: "matched",
-            matchSource,
-            matchedId: matchedUser.id,
-            matchedTitle: matchedUser.title,
-            difficulty: matchedUser.difficulty,
-            url,
-            isSolved: matchedUser.status === "SOLVED",
-          });
-          continue;
-        }
-
-        if (matchedCatalog) {
-          matchSource = "catalog";
-          totalMatched++;
-          // Look up if user has solved a problem with this title
-          const solvedUserProblem = userByTitle.get(normalizeTitle(matchedCatalog.title));
-          const isSolved = solvedUserProblem?.status === "SOLVED";
-
-          resolvedQuestions.push({
-            ...entry,
-            status: "matched",
-            matchSource,
-            matchedId: matchedCatalog.id,
-            matchedTitle: matchedCatalog.title,
-            difficulty: matchedCatalog.difficulty,
-            url: matchedCatalog.url || getLeetCodeProblemUrl(matchedCatalog.title),
-            isSolved,
-          });
-          continue;
-        }
-
-        // 4. No exact match: compute up to 3 "Did you mean" suggestions in memory
-        // Token-overlap similarity. NEVER auto-accept.
-        const candidatesWithScores: Array<{
-          title: string;
-          difficulty: "EASY" | "MEDIUM" | "HARD";
-          url?: string | null;
-          source: MatchSource;
-          id?: string;
-          score: number;
-        }> = [];
-
-        // Check user candidates
-        for (const up of userProblems) {
-          const score = computeTokenOverlap(entry.title, up.title);
-          if (score >= 0.25) {
-            candidatesWithScores.push({
-              id: up.id,
-              title: up.title,
-              difficulty: up.difficulty,
-              url: up.titleSlug ? `https://leetcode.com/problems/${up.titleSlug}/` : null,
-              source: "user",
-              score,
-            });
-          }
-        }
-
-        // Check catalog candidates
-        for (const cp of catalog) {
-          const score = computeTokenOverlap(entry.title, cp.title);
-          if (score >= 0.25) {
-            candidatesWithScores.push({
-              id: cp.id,
-              title: cp.title,
-              difficulty: cp.difficulty,
-              url: cp.url || getLeetCodeProblemUrl(cp.title),
-              source: "catalog",
-              score,
-            });
-          }
-        }
-
-        // Deduplicate suggestions by title
-        const uniqueSuggestionsMap = new Map<string, ProblemSuggestion & { score: number }>();
-        for (const c of candidatesWithScores) {
-          const key = normalizeTitle(c.title);
-          if (!uniqueSuggestionsMap.has(key) || uniqueSuggestionsMap.get(key)!.score < c.score) {
-            uniqueSuggestionsMap.set(key, {
-              id: c.id,
-              title: c.title,
-              difficulty: c.difficulty,
-              url: c.url,
-              source: c.source,
-              score: c.score,
-            });
-          }
-        }
-
-        const topSuggestions = Array.from(uniqueSuggestionsMap.values())
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 3)
-          .map((s) => ({
-            id: s.id,
-            title: s.title,
-            difficulty: s.difficulty,
-            url: s.url,
-            source: s.source,
-          }));
-
-        const difficulty: "EASY" | "MEDIUM" | "HARD" = entry.difficultyTag
-          ? (entry.difficultyTag.toUpperCase() as "EASY" | "MEDIUM" | "HARD")
-          : "MEDIUM";
-
-        if (topSuggestions.length > 0) {
-          totalSuggested++;
-          resolvedQuestions.push({
-            ...entry,
-            status: "suggested",
-            difficulty,
-            url: null, // Unmatched entries have no URL
-            isSolved: false,
-            suggestions: topSuggestions,
-          });
-        } else {
-          // 5. Unmatched lines saved as custom entries with typed title (no URL)
-          totalCustom++;
-          resolvedQuestions.push({
-            ...entry,
-            status: "custom",
-            difficulty,
-            url: null, // Typed title has no URL
-            isSolved: false,
-          });
-        }
-      }
+      const resolvedQuestions = day.questions.map(resolveQuestionEntry);
 
       resolvedDays.push({
         dayNumber: day.dayNumber,
@@ -347,10 +344,15 @@ export async function resolveDraft(
       });
     }
 
+    const resolvedChallenge = week.challenge
+      ? resolveQuestionEntry(week.challenge)
+      : undefined;
+
     resolvedWeeks.push({
       weekNumber: week.weekNumber,
       title: week.title,
       days: resolvedDays,
+      challenge: resolvedChallenge,
     });
   }
 

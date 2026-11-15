@@ -38,16 +38,14 @@ import {
   Map,
   CheckCircle2,
   Circle,
-  Calendar,
   RefreshCw,
   Plus,
   Loader2,
   AlertTriangle,
-  ArrowRight,
   Sparkles,
-  CalendarDays,
   FileEdit,
   Check,
+  ChevronDown,
 } from "lucide-react";
 import { formatDateDisplay } from "@/lib/date";
 import type { UserRoadmapData } from "@/lib/recommendations/roadmap";
@@ -77,6 +75,33 @@ export default function RoadmapPage() {
   const [timeline, setTimeline] = useState<"4 weeks" | "8 weeks" | "12 weeks">("8 weeks");
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Week expansion state (only current week expanded by default; completed start collapsed)
+  const [expandedWeeks, setExpandedWeeks] = useState<Set<number>>(new Set());
+
+  const handleSetData = (newRoadmap: UserRoadmapData | null) => {
+    setData(newRoadmap);
+    if (newRoadmap?.currentWeekNumber) {
+      const currentWeek = newRoadmap.weeks?.find((w) => w.weekNumber === newRoadmap.currentWeekNumber);
+      if (currentWeek && !currentWeek.isWeekCompleted) {
+        setExpandedWeeks(new Set([newRoadmap.currentWeekNumber]));
+      } else {
+        setExpandedWeeks(new Set());
+      }
+    }
+  };
+
+  const toggleWeek = (weekNum: number) => {
+    setExpandedWeeks((prev) => {
+      const next = new Set(prev);
+      if (next.has(weekNum)) {
+        next.delete(weekNum);
+      } else {
+        next.add(weekNum);
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     let ignore = false;
     async function loadRoadmap() {
@@ -84,7 +109,7 @@ export default function RoadmapPage() {
         const res = await fetch("/api/roadmap");
         if (res.ok && !ignore) {
           const json = await res.json();
-          setData(json.roadmap);
+          handleSetData(json.roadmap);
         }
       } catch {
         // ignore
@@ -118,7 +143,7 @@ export default function RoadmapPage() {
             setDialogOpen(false);
             setProposalDialogOpen(true);
           } else {
-            setData(json.roadmap);
+            handleSetData(json.roadmap);
             setDialogOpen(false);
           }
         } else {
@@ -140,7 +165,7 @@ export default function RoadmapPage() {
       });
       if (res.ok) {
         const json = await res.json();
-        setData(json.roadmap);
+        handleSetData(json.roadmap);
       }
     } catch (err) {
       console.error("Failed to reschedule roadmap items", err);
@@ -691,273 +716,224 @@ export default function RoadmapPage() {
               </div>
             </div>
 
-            {data.weeks.map((week) => (
-              <Card
-                key={week.weekNumber}
-                className={`rounded-xl transition-all overflow-hidden shadow-xs ${
-                  week.isWeekCompleted
-                    ? "border-l-4 border-l-[#2D6A1E] border-border/70 bg-card"
-                    : week.weekNumber === data.currentWeekNumber
-                    ? "border-l-4 border-l-accent-orange border-border/70 bg-card"
-                    : "border-border/70 bg-card"
-                }`}
-              >
-                <CardHeader className="pb-3 pt-4 sm:pt-5 px-4 sm:px-5 border-b border-border/50 bg-tint/30">
+            {data.weeks.map((week) => {
+              const isExpanded = expandedWeeks.has(week.weekNumber);
+
+              return (
+                <div
+                  key={week.weekNumber}
+                  className="rounded-2xl border border-border/70 bg-card p-5 sm:p-6 shadow-xs transition-all"
+                >
+                  {/* Header (One row) */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    {/* Left: Badge + Title + Phase Pill + Subtitle */}
                     <div className="flex items-center gap-3">
-                      <span
-                        className={`flex h-9 w-9 items-center justify-center rounded-lg font-bold text-xs ${
-                          week.isWeekCompleted
-                            ? "bg-[#D6EEC6] text-[#2D6A1E]"
-                            : week.weekNumber === data.currentWeekNumber
-                            ? "bg-[#1E2B1D] text-white"
-                            : "bg-tint text-secondary"
-                        }`}
-                      >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#14221A] text-white font-mono font-bold text-xs">
                         W{week.weekNumber}
                       </span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <CardTitle className="text-base font-bold text-foreground">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-bold text-base text-foreground tracking-tight">
                             {week.levelTitle}
-                          </CardTitle>
-                          <Badge variant="outline" className="text-xs rounded-md bg-card border-border/70 text-secondary">
-                            {week.difficultyLabel}
-                          </Badge>
+                          </h3>
+                          {week.phase && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border border-border/70 text-secondary bg-tint/60">
+                              {week.phase}
+                            </span>
+                          )}
                         </div>
-                        <CardDescription className="text-xs text-secondary mt-0.5">
+                        <p className="text-xs text-secondary font-medium">
                           {week.completedDays} of {week.totalDays} days completed ({week.percentage}%)
-                        </CardDescription>
+                        </p>
                       </div>
                     </div>
 
+                    {/* Right: Status Pill + Expand/Collapse Chevron */}
                     <div className="flex items-center gap-2">
                       {week.isWeekCompleted ? (
-                        <Badge variant="solved" className="gap-1.5 py-0.5 px-2.5 font-semibold text-xs">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          Week Cleared!
-                        </Badge>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#D6EEC6] text-[#2D6A1E] border border-[#2D6A1E]/30">
+                          Completed
+                        </span>
                       ) : week.weekNumber === data.currentWeekNumber ? (
-                        <Badge variant="default" className="gap-1 py-0.5 px-2.5 text-xs font-semibold">
-                          <ArrowRight className="h-3.5 w-3.5" />
-                          Current Level
-                        </Badge>
-                      ) : (
-                        <Badge variant="secondary" className="text-xs">
-                          {week.isUnlocked ? "Available" : "Upcoming"}
-                        </Badge>
-                      )}
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-pill-streak-bg text-accent-orange border border-accent-orange/20">
+                          &rarr; Current Level
+                        </span>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleWeek(week.weekNumber)}
+                        aria-label={
+                          isExpanded
+                            ? `Collapse Week ${week.weekNumber}`
+                            : `Expand Week ${week.weekNumber}`
+                        }
+                        className="p-1.5 rounded-lg text-secondary hover:text-foreground hover:bg-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+                      >
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform motion-reduce:transition-none ${
+                            isExpanded ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Per-Week Progress Bar */}
+                  {/* Below: Slim orange progress bar (days completed out of 7) */}
                   <div className="mt-3.5 h-1.5 w-full rounded-full bg-muted-tint overflow-hidden">
                     <div
-                      className={`h-full transition-all duration-500 rounded-full ${
-                        week.isWeekCompleted ? "bg-[#2D6A1E]" : "bg-accent-orange"
-                      }`}
+                      className="h-full bg-accent-orange transition-all duration-500 rounded-full"
                       style={{ width: `${week.percentage}%` }}
                     />
                   </div>
-                </CardHeader>
 
-                <CardContent className="space-y-3.5 p-4 sm:p-5">
-                  {/* 7-Day Strip for new format roadmaps with dayIndex */}
-                  {week.items.some((i) => i.dayIndex != null) ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
-                      {week.items.map((item) => {
-                        const isToday = data.todayItems.some((ti) => ti.id === item.id);
+                  {/* Grid (4 columns at 1024px+, 2 columns from 640px, 1 column below) */}
+                  {isExpanded && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6 mt-6">
+                      {/* Day 1 to Day 7 cards */}
+                      {week.items.map((dayItem) => {
+                        const dayNum = dayItem.dayIndex || dayItem.dayNumber;
+                        const isToday = data.todayItems.some((ti) => ti.id === dayItem.id);
+                        const isDone = dayItem.isCompleted;
+                        const isOverdue = dayItem.isOverdue;
+
+                        // Subtle status style: Done (soft green tint), Today (orange outline), Overdue (soft amber tint), Upcoming (neutral)
+                        const statusCardClass = isDone
+                          ? "bg-[#D6EEC6]/25 border-[#2D6A1E]/30"
+                          : isToday
+                          ? "bg-card border-accent-orange ring-1 ring-accent-orange/40 shadow-xs"
+                          : isOverdue
+                          ? "bg-[#FFE5C4]/25 border-[#E8871E]/40"
+                          : "bg-tint/70 border-border/70";
+
                         return (
                           <div
-                            key={item.id}
-                            className={`flex flex-col justify-between rounded-lg border p-3 transition-colors text-xs ${
-                              item.isCompleted
-                                ? "border-[#2D6A1E]/30 bg-[#D6EEC6]/15"
-                                : isToday
-                                ? "border-accent-orange ring-1 ring-accent-orange/40 bg-card shadow-xs"
-                                : item.isOverdue
-                                ? "border-accent-orange/30 bg-pill-streak-bg/20"
-                                : "border-border/60 bg-tint/40 hover:bg-tint/70"
-                            }`}
+                            key={dayItem.id}
+                            className={`rounded-[20px] p-5 min-h-[150px] flex flex-col justify-between border transition-colors ${statusCardClass}`}
                           >
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <span className="font-bold text-foreground text-xs">
-                                  Day {item.dayIndex || item.dayNumber}
+                            {/* Card Top: Day label + accessible status */}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-xs text-foreground">
+                                Day {dayNum}
+                              </span>
+
+                              {isDone ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2D6A1E]">
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Done</span>
                                 </span>
-                                {item.isCompleted ? (
-                                  <CheckCircle2 className="h-3.5 w-3.5 text-[#2D6A1E] shrink-0" />
-                                ) : isToday ? (
-                                  <Badge variant="default" className="text-[10px] px-1 py-0 font-bold uppercase rounded">
-                                    Today
-                                  </Badge>
-                                ) : item.isOverdue ? (
-                                  <Badge variant="destructive" className="text-[10px] px-1 py-0 font-bold uppercase rounded">
-                                    Overdue
-                                  </Badge>
-                                ) : (
-                                  <Circle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                                )}
-                              </div>
-
-                              {item.scheduledDate && (
-                                <div className="text-[10px] font-mono tabular-nums text-secondary font-medium flex items-center gap-1">
-                                  <CalendarDays className="h-3 w-3" />
-                                  {formatDateDisplay(item.scheduledDate)}
-                                </div>
+                              ) : isToday ? (
+                                <span className="text-[11px] font-bold text-accent-orange uppercase tracking-wide">
+                                  Today
+                                </span>
+                              ) : isOverdue ? (
+                                <span className="text-[11px] font-bold text-[#B54708] uppercase tracking-wide">
+                                  Overdue
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-secondary font-medium">
+                                  Upcoming
+                                </span>
                               )}
-
-                              <div className="font-semibold text-foreground text-xs leading-tight line-clamp-1" title={item.topicName}>
-                                {item.topicName}
-                              </div>
-
-                              <p className="text-[11px] text-secondary leading-snug line-clamp-2" title={item.concept}>
-                                {item.concept}
-                              </p>
                             </div>
 
-                            {/* Problem list for this day */}
-                            <div className="mt-2.5 pt-2 border-t border-border/50 space-y-1.5">
-                              {item.problems.length > 0 ? (
-                                item.problems.map((prob) => (
-                                  <div key={prob.title} className="space-y-1 rounded-md bg-card/80 p-1.5 border border-border/50">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="font-medium text-foreground text-[11px] truncate" title={prob.title}>
-                                        {prob.title}
-                                      </span>
-                                      <Badge
-                                        variant={
-                                          prob.difficulty.toLowerCase() === "easy"
-                                            ? "easy"
-                                            : prob.difficulty.toLowerCase() === "medium"
-                                            ? "medium"
-                                            : "hard"
-                                        }
-                                        className="text-[10px] px-1 py-0 font-semibold shrink-0"
-                                      >
-                                        {prob.difficulty}
-                                      </Badge>
-                                    </div>
-                                    <SolveButton
-                                      url={prob.url}
-                                      label="Solve"
-                                      size="sm"
-                                      variant={prob.isSolved ? "secondary" : isToday ? "default" : "dark"}
-                                      className="h-6 w-full text-[10px] rounded-md"
-                                    />
+                            {/* Card Bottom: At most 2 problems, single line each */}
+                            <div className="space-y-2 pt-3 border-t border-border/40">
+                              {dayItem.problems.length > 0 ? (
+                                dayItem.problems.slice(0, 2).map((prob) => (
+                                  <div
+                                    key={prob.title}
+                                    className="flex items-center justify-between gap-2 text-xs"
+                                  >
+                                    <a
+                                      href={
+                                        prob.url ||
+                                        `/problems?q=${encodeURIComponent(prob.title)}`
+                                      }
+                                      target={prob.url ? "_blank" : undefined}
+                                      rel={prob.url ? "noopener noreferrer" : undefined}
+                                      title={prob.title}
+                                      className="truncate font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
+                                    >
+                                      {prob.title}
+                                    </a>
+                                    <span className="shrink-0 text-[11px] text-secondary lowercase font-medium">
+                                      {prob.difficulty.toLowerCase()}
+                                    </span>
                                   </div>
                                 ))
                               ) : (
-                                <div className="text-[10px] text-muted-foreground italic py-1 text-center">
-                                  No problem scheduled
-                                </div>
+                                <span className="text-xs text-secondary italic">
+                                  Rest / Consolidation
+                                </span>
                               )}
                             </div>
                           </div>
                         );
                       })}
-                    </div>
-                  ) : (
-                    /* Legacy format for existing roadmaps without dayIndex */
-                    week.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className={`rounded-lg border p-3 sm:p-3.5 transition-colors ${
-                          item.isCompleted
-                            ? "border-[#2D6A1E]/30 bg-[#D6EEC6]/15"
-                            : item.isOverdue
-                            ? "border-[#E8871E]/30 bg-[#FFE5C4]/20"
-                            : "border-border/60 bg-tint/40 hover:bg-tint/70"
-                        }`}
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                          <div className="space-y-1 flex-1">
-                            <div className="flex items-center gap-2">
-                              {item.isCompleted ? (
-                                <CheckCircle2 className="h-4 w-4 text-[#2D6A1E] shrink-0" />
-                              ) : (
-                                <Circle className="h-4 w-4 text-secondary shrink-0" />
-                              )}
-                              <h4
-                                className={`text-sm font-bold ${
-                                  item.isCompleted
-                                    ? "line-through text-secondary"
-                                    : "text-foreground"
-                                }`}
-                              >
-                                Day {item.dayNumber}: {item.topicName}
-                              </h4>
 
-                              {item.scheduledDate && (
-                                <span className="text-xs font-mono tabular-nums text-secondary flex items-center gap-1 ml-1 font-medium">
-                                  <Calendar className="h-3 w-3" />
-                                  {formatDateDisplay(item.scheduledDate)}
+                      {/* 8th Card: Question of the week (if challenge item exists for this week) */}
+                      {week.challengeItem && (
+                        <div className="rounded-[20px] p-5 min-h-[150px] flex flex-col justify-between bg-[#14221A] text-[#E8F0DF] border border-[#223528] shadow-xs">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-accent-orange uppercase tracking-wider">
+                                Question of the week
+                              </span>
+                              {week.challengeItem.isCompleted && (
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#55B338]">
+                                  <Check className="h-3.5 w-3.5" /> Cleared
                                 </span>
                               )}
-
-                              {item.isOverdue && (
-                                <Badge variant="destructive" className="text-xs uppercase font-semibold rounded-md">
-                                  Overdue
-                                </Badge>
-                              )}
                             </div>
-                            <p className="text-xs text-secondary pl-6 leading-relaxed">
-                              {item.concept}
+                            <p className="text-[11px] text-[#8A977E]">
+                              Hardest problem for this week&apos;s topic
                             </p>
+                          </div>
 
-                            {/* Problem list for this day */}
-                            <div className="pl-0 sm:pl-6 pt-2 space-y-1.5">
-                              {item.problems.map((prob) => (
-                                <div
-                                  key={prob.title}
-                                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-card border border-border/70 p-2.5 text-xs shadow-xs"
+                          <div className="pt-3 border-t border-[#223528]">
+                            {week.challengeItem.problems.length > 0 ? (
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <a
+                                  href={
+                                    week.challengeItem.problems[0].url ||
+                                    `/problems?q=${encodeURIComponent(
+                                      week.challengeItem.problems[0].title
+                                    )}`
+                                  }
+                                  target={
+                                    week.challengeItem.problems[0].url
+                                      ? "_blank"
+                                      : undefined
+                                  }
+                                  rel={
+                                    week.challengeItem.problems[0].url
+                                      ? "noopener noreferrer"
+                                      : undefined
+                                  }
+                                  title={week.challengeItem.problems[0].title}
+                                  className="truncate font-bold text-[#E8F0DF] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
                                 >
-                                  <div className="flex items-center gap-2">
-                                    {prob.isSolved ? (
-                                      <Badge variant="solved" className="text-xs font-semibold gap-1">
-                                        <CheckCircle2 className="h-2.5 w-2.5" />
-                                        Solved
-                                      </Badge>
-                                    ) : (
-                                      <Badge variant="secondary" className="text-xs">
-                                        To solve
-                                      </Badge>
-                                    )}
-                                    <span className="font-semibold text-foreground text-xs">{prob.title}</span>
-                                    <Badge
-                                      variant={
-                                        prob.difficulty.toLowerCase() === "easy"
-                                          ? "easy"
-                                          : prob.difficulty.toLowerCase() === "medium"
-                                          ? "medium"
-                                          : "hard"
-                                      }
-                                      className="text-xs px-1.5 py-0 font-semibold"
-                                    >
-                                      {prob.difficulty}
-                                    </Badge>
-                                  </div>
-
-                                  <div className="w-full sm:w-auto">
-                                    <SolveButton
-                                      url={prob.url}
-                                      label="Solve"
-                                      size="sm"
-                                      variant={prob.isSolved ? "secondary" : "dark"}
-                                      className="h-7 text-xs rounded-md"
-                                    />
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
+                                  {week.challengeItem.problems[0].title}
+                                </a>
+                                <span className="shrink-0 text-[11px] text-[#8A977E] lowercase font-medium">
+                                  {week.challengeItem.problems[0].difficulty.toLowerCase()}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-xs italic text-[#8A977E]">
+                                No challenge problem
+                              </span>
+                            )}
                           </div>
                         </div>
-                      </div>
-                    ))
+                      )}
+                    </div>
                   )}
-                </CardContent>
-              </Card>
-            ))}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -967,7 +943,7 @@ export default function RoadmapPage() {
         open={customBuilderOpen}
         onOpenChange={setCustomBuilderOpen}
         onRoadmapSaved={(newRoadmap) => {
-          setData(newRoadmap);
+          handleSetData(newRoadmap);
         }}
         initialDraft={
           data?.roadmap.source === "CUSTOM"
@@ -985,7 +961,7 @@ export default function RoadmapPage() {
           generatedDraftId={proposalData.draftId}
           generatedProposal={proposalData.proposal}
           onCompleted={(refreshed) => {
-            setData(refreshed);
+            handleSetData(refreshed);
             setProposalDialogOpen(false);
             setProposalData(null);
           }}

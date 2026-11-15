@@ -38,7 +38,8 @@ export interface GenerateRoadmapOptions {
 export interface SyllabusItemDef {
   weekNumber: number;
   dayNumber: number;
-  dayIndex: number; // 1..7 for day within the week
+  dayIndex: number | null; // 1..7 for day within the week, null for challenge
+  kind?: "DAILY" | "WEEKLY_CHALLENGE";
   topicName: string;
   concept: string;
   problemTitles: string[];
@@ -57,6 +58,7 @@ export interface RoadmapItemDetail {
   weekNumber: number;
   dayNumber: number;
   dayIndex: number | null;
+  kind?: "DAILY" | "WEEKLY_CHALLENGE";
   scheduledDate: string | null;
   topicName: string;
   concept: string;
@@ -70,8 +72,10 @@ export interface RoadmapItemDetail {
 export interface RoadmapWeekDetail {
   weekNumber: number;
   levelTitle: string;
-  difficultyLabel: "Foundations" | "Intermediate" | "Advanced" | "Mastery";
-  items: RoadmapItemDetail[];
+  difficultyLabel: "Foundations" | "Core" | "Advanced" | "Mastery";
+  phase?: "Foundations" | "Core" | "Advanced" | null;
+  items: RoadmapItemDetail[]; // Daily items
+  challengeItem?: RoadmapItemDetail | null; // Weekly challenge card
   totalDays: number;
   completedDays: number;
   percentage: number;
@@ -662,6 +666,7 @@ export function scheduleRoadmapProblems(options: {
   // Global tracker for strictly unique problems in this roadmap
   const usedProblemTitles = new Set<string>();
   const limitedTopics = new Set<string>();
+  const planNotes: string[] = [];
   const shortfalls: ShortfallSlot[] = [];
 
   const scheduledItems: SyllabusItemDef[] = [];
@@ -744,6 +749,59 @@ export function scheduleRoadmapProblems(options: {
       (a, b) => DIFFICULTY_SCORE[a.difficulty] - DIFFICULTY_SCORE[b.difficulty]
     );
 
+    const maxDailyDiffScore =
+      weekProblems.length > 0
+        ? Math.max(...weekProblems.map((p) => DIFFICULTY_SCORE[p.difficulty]))
+        : 1;
+
+    // Pick 8th problem: Question of the week (Weekly Challenge)
+    // - From pool, hardest available for week's focus topics
+    // - Hard preferred; difficulty >= week's hardest daily problem
+    // - Free; not solved by user; not already in roadmap
+    // - Ties: lower acceptance rate if known, otherwise deterministic choice
+    type ExtendedCandidate = CatalogProblemItem & {
+      isPaidOnly?: boolean;
+      paidOnly?: boolean;
+      acceptanceRate?: number;
+    };
+
+    const challengePool = (basePool as ExtendedCandidate[]).filter((p) => {
+      const lower = p.title.toLowerCase().trim();
+      if (solvedSet.has(lower)) return false;
+      if (usedProblemTitles.has(lower)) return false;
+      if (p.isPaidOnly || p.paidOnly) return false;
+      const diffScore = DIFFICULTY_SCORE[p.difficulty] || 2;
+      return diffScore >= maxDailyDiffScore;
+    });
+
+    challengePool.sort((a, b) => {
+      const diffDiff = DIFFICULTY_SCORE[b.difficulty] - DIFFICULTY_SCORE[a.difficulty];
+      if (diffDiff !== 0) return diffDiff;
+
+      const relDiff =
+        scoreProblemRelevance(b, week.focusTopics) -
+        scoreProblemRelevance(a, week.focusTopics);
+      if (relDiff !== 0) return relDiff;
+
+      const accA = typeof a.acceptanceRate === "number" ? a.acceptanceRate : 1.0;
+      const accB = typeof b.acceptanceRate === "number" ? b.acceptanceRate : 1.0;
+      if (accA !== accB) return accA - accB;
+
+      return a.title.localeCompare(b.title);
+    });
+
+    let weeklyChallengeProblem: CatalogProblemItem | null = null;
+    if (challengePool.length > 0) {
+      weeklyChallengeProblem = challengePool[0];
+      usedProblemTitles.add(weeklyChallengeProblem.title.toLowerCase().trim());
+    } else if (weekProblems.length > 0) {
+      // Promotion fallback: promote hardest scheduled problem into challenge slot
+      weeklyChallengeProblem = weekProblems.pop()!;
+      planNotes.push(
+        `Promoted "${weeklyChallengeProblem.title}" to weekly challenge for Week ${week.weekNumber}`
+      );
+    }
+
     // Distribute into 7 days (Day 1 to Day 7)
     for (let day = 1; day <= 7; day++) {
       const prob = weekProblems[day - 1];
@@ -761,9 +819,23 @@ export function scheduleRoadmapProblems(options: {
         weekNumber: week.weekNumber,
         dayNumber: day,
         dayIndex: day,
+        kind: "DAILY",
         topicName,
         concept,
         problemTitles,
+      });
+    }
+
+    // Add Weekly Challenge item (dayIndex: null, order 8)
+    if (weeklyChallengeProblem) {
+      scheduledItems.push({
+        weekNumber: week.weekNumber,
+        dayNumber: 8,
+        dayIndex: null,
+        kind: "WEEKLY_CHALLENGE",
+        topicName: `Question of the Week: ${weeklyChallengeProblem.topicTags[0] || week.focusTopics[0]}`,
+        concept: "Hardest problem for this week's topic",
+        problemTitles: [weeklyChallengeProblem.title],
       });
     }
   }
@@ -807,10 +879,14 @@ export function scheduleRoadmapProblems(options: {
     }
   }
 
-  const limitedTopicsNote =
-    limitedTopics.size > 0
-      ? `Catalog had limited problems for: ${Array.from(limitedTopics).join(", ")}`
-      : null;
+  const notes: string[] = [];
+  if (limitedTopics.size > 0) {
+    notes.push(`Catalog had limited problems for: ${Array.from(limitedTopics).join(", ")}`);
+  }
+  if (planNotes.length > 0) {
+    notes.push(...planNotes);
+  }
+  const limitedTopicsNote = notes.length > 0 ? notes.join("; ") : null;
 
   return {
     items: scheduledItems,
@@ -838,7 +914,7 @@ export function buildSyllabus(
     solvedProblemTitles: [],
     level,
   });
-  return scheduled.items;
+  return scheduled.items.filter((i) => i.dayIndex != null);
 }
 
 // -----------------------------------------------------------------------------
@@ -917,19 +993,29 @@ export async function persistActiveRoadmap(options: {
 
   // 2. Bulk insert roadmap items via createMany for minimal latency
   const itemsToInsert = syllabus.map((item) => {
-    const dayOffset = (item.weekNumber - 1) * 7 + (item.dayIndex - 1);
-    const scheduledDate = addDays(startDate, dayOffset);
+    let scheduledDate: string | null = null;
+    if (item.dayIndex != null) {
+      const dayOffset = (item.weekNumber - 1) * 7 + (item.dayIndex - 1);
+      scheduledDate = addDays(startDate, dayOffset);
+    }
+
+    const kind =
+      item.kind ||
+      (item.dayIndex == null
+        ? ("WEEKLY_CHALLENGE" as const)
+        : ("DAILY" as const));
 
     return {
       roadmapId: finalRoadmapId!,
       weekNumber: item.weekNumber,
-      dayNumber: item.dayIndex,
+      dayNumber: item.dayNumber || (item.dayIndex ?? 8),
       dayIndex: item.dayIndex,
+      kind,
       scheduledDate,
       topicName: item.topicName,
       concept: item.concept,
       problemIds: item.problemTitles,
-      order: item.dayIndex,
+      order: item.dayIndex != null ? item.dayIndex : 8,
       isCompleted: false,
     };
   });
@@ -1224,11 +1310,20 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
       !isDayCompleted
     );
 
+    const isChallenge =
+      (item as { kind?: string }).kind === "WEEKLY_CHALLENGE" ||
+      (item.dayIndex == null && item.order === 8);
+
+    const kind: "DAILY" | "WEEKLY_CHALLENGE" = isChallenge
+      ? "WEEKLY_CHALLENGE"
+      : "DAILY";
+
     return {
       id: item.id,
       weekNumber: item.weekNumber,
       dayNumber: item.dayNumber,
       dayIndex: item.dayIndex ?? null,
+      kind,
       scheduledDate: item.scheduledDate,
       topicName: item.topicName,
       concept: item.concept,
@@ -1278,28 +1373,60 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
   let foundIncompleteWeek = false;
 
   const weeks: RoadmapWeekDetail[] = sortedWeeks.map(([weekNumber, weekItems], index) => {
-    const totalDays = weekItems.length;
-    const completedDays = weekItems.filter((i) => i.isCompleted).length;
+    const dailyItems = weekItems.filter((i) => i.kind !== "WEEKLY_CHALLENGE");
+    const challengeItem =
+      weekItems.find((i) => i.kind === "WEEKLY_CHALLENGE") || null;
+
+    const totalDays = dailyItems.length > 0 ? dailyItems.length : 7;
+    const completedDays = dailyItems.filter((i) => i.isCompleted).length;
     const percentage = totalDays > 0 ? Math.round((completedDays / totalDays) * 100) : 0;
-    const isWeekCompleted = totalDays > 0 && completedDays === totalDays;
+
+    // Week is cleared when all 7 days are completed AND the challenge is solved
+    const daysCompleted = completedDays >= totalDays;
+    const challengeCompleted = challengeItem ? challengeItem.isCompleted : true;
+    const isWeekCompleted = daysCompleted && challengeCompleted;
 
     if (!isWeekCompleted && !foundIncompleteWeek) {
       currentWeekNumber = weekNumber;
       foundIncompleteWeek = true;
     }
 
-    let difficultyLabel: "Foundations" | "Intermediate" | "Advanced" | "Mastery" = "Foundations";
-    if (weekNumber >= 9) difficultyLabel = "Mastery";
-    else if (weekNumber >= 6) difficultyLabel = "Advanced";
-    else if (weekNumber >= 3) difficultyLabel = "Intermediate";
+    // Phase pill derived in code from week's average difficulty
+    // mostly Easy = Foundations, mostly Medium = Core, mostly Hard = Advanced
+    // Custom roadmaps without a phase show no pill. No LLM call.
+    let phase: "Foundations" | "Core" | "Advanced" | null = null;
+    let difficultyLabel: "Foundations" | "Core" | "Advanced" | "Mastery" = "Foundations";
 
-    const isUnlocked = index === 0 || sortedWeeks[index - 1][1].every((i) => i.isCompleted);
+    if (roadmap.source !== "CUSTOM") {
+      const allDifficulties = dailyItems.flatMap((i) =>
+        i.problems.map((p) => p.difficulty)
+      );
+      const easyCount = allDifficulties.filter((d) => d === "EASY").length;
+      const medCount = allDifficulties.filter((d) => d === "MEDIUM").length;
+      const hardCount = allDifficulties.filter((d) => d === "HARD").length;
+
+      if (easyCount >= medCount && easyCount >= hardCount) {
+        phase = "Foundations";
+      } else if (hardCount > medCount) {
+        phase = "Advanced";
+      } else {
+        phase = "Core";
+      }
+      difficultyLabel = phase;
+    } else {
+      difficultyLabel = "Foundations";
+    }
+
+    const isUnlocked =
+      index === 0 || sortedWeeks[index - 1][1].every((i) => i.isCompleted);
 
     return {
       weekNumber,
-      levelTitle: `Level ${weekNumber}: ${weekItems[0]?.topicName || "Topic Overview"}`,
+      levelTitle: `Level ${weekNumber}: ${dailyItems[0]?.topicName || "Topic Overview"}`,
       difficultyLabel,
-      items: weekItems,
+      phase,
+      items: dailyItems,
+      challengeItem,
       totalDays,
       completedDays,
       percentage,
@@ -1311,8 +1438,12 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
   const todayItems = processedItems.filter((i) => i.scheduledDate === today);
   const overdueItems = processedItems.filter((i) => i.isOverdue);
 
-  const totalDays = processedItems.length;
-  const completedDays = processedItems.filter((i) => i.isCompleted).length;
+  // Overall progress excludes challenge items
+  const dailyProcessedItems = processedItems.filter(
+    (i) => i.kind !== "WEEKLY_CHALLENGE"
+  );
+  const totalDays = dailyProcessedItems.length;
+  const completedDays = dailyProcessedItems.filter((i) => i.isCompleted).length;
   const progressPercentage = totalDays > 0 ? Math.round((completedDays / totalDays) * 100) : 0;
 
   return {
@@ -1437,9 +1568,26 @@ export async function saveCustomRoadmap(options: {
         weekNumber: week.weekNumber,
         dayNumber: day.dayNumber,
         dayIndex: day.dayNumber,
+        kind: "DAILY" as const,
         topicName: week.title || `Week ${week.weekNumber}`,
         concept: day.title || `Day ${day.dayNumber}`,
         problemIds: problemTitles,
+        isCompleted: false,
+        order: globalOrder,
+      });
+    }
+
+    if (week.challenge) {
+      globalOrder++;
+      itemsToCreate.push({
+        roadmapId: created.id,
+        weekNumber: week.weekNumber,
+        dayNumber: 8,
+        dayIndex: null,
+        kind: "WEEKLY_CHALLENGE" as const,
+        topicName: week.title || `Week ${week.weekNumber}`,
+        concept: "Question of the week",
+        problemIds: [week.challenge.title],
         isCompleted: false,
         order: globalOrder,
       });

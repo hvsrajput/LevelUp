@@ -129,7 +129,7 @@ describe("Roadmap 7-Day Curriculum & Scheduler", () => {
       level: "intermediate",
     });
 
-    expect(res.items).toHaveLength(84); // 12 weeks * 7 days
+    expect(res.items.filter((i) => i.dayIndex != null)).toHaveLength(84); // 12 weeks * 7 days
     const allTitles = res.items.flatMap((i) => i.problemTitles);
     const uniqueTitles = new Set(allTitles.map((t) => t.toLowerCase().trim()));
 

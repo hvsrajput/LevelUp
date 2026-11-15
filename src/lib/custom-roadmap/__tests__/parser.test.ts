@@ -315,5 +315,30 @@ https://leetcode.com/problems/valid-palindrome/
       const pastedDraft = parseRoadmapText(pasteText).draft;
       expect(pastedDraft).toEqual(formDraft);
     });
+
+    it("parses optional Weekly Challenge and ignores excess lines with warning", () => {
+      const pasteText = `
+Week 1: Arrays
+Day 1
+Two Sum
+Challenge
+Trapping Rain Water
+Extra Problem Line
+`.trim();
+
+      const { draft, issues } = parseRoadmapText(pasteText);
+      expect(draft.weeks).toHaveLength(1);
+      expect(draft.weeks[0].challenge).toBeDefined();
+      expect(draft.weeks[0].challenge?.title).toBe("Trapping Rain Water");
+      expect(issues.some((i) => i.message.includes("more than one challenge problem line"))).toBe(true);
+    });
+
+    it("satisfies round trip with Challenge in serializeDraft and parseRoadmapText", () => {
+      const originalText = `Week 1: Arrays\nDay 1\nTwo Sum\nChallenge\nTrapping Rain Water`;
+      const parsed1 = parseRoadmapText(originalText).draft;
+      const serialized = serializeDraft(parsed1);
+      const parsed2 = parseRoadmapText(serialized).draft;
+      expect(parsed2).toEqual(parsed1);
+    });
   });
 });
