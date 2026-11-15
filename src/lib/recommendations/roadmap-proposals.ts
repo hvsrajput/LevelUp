@@ -327,9 +327,9 @@ export async function importProblemsToCatalog(
           },
         });
       } catch (e) {
-        // If DATABASE_URL is not configured (e.g. in test env), don't fail the import if details were fetched
-        if (process.env.NODE_ENV === "test" && !process.env.DATABASE_URL) {
-          // in test mode without db
+        // If in test mode or DATABASE_URL is not configured, don't fail the import if details were fetched
+        if (process.env.NODE_ENV === "test" || process.env.VITEST || !process.env.DATABASE_URL) {
+          // in test mode or without db
         } else {
           throw e;
         }

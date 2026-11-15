@@ -63,6 +63,20 @@ export interface ILeetCodeClient {
   getProblemsByTag(tagSlug: string, limit?: number): Promise<LeetCodeTagProblem[]>;
 
   /**
+   * Fetch problem list by difficulty ("EASY" | "MEDIUM" | "HARD") with optional limit and skip.
+   */
+  getProblemsByDifficulty(
+    difficulty: "EASY" | "MEDIUM" | "HARD",
+    limit?: number,
+    skip?: number
+  ): Promise<LeetCodeTagProblem[]>;
+
+  /**
+   * Search problems by keyword using LeetCode problemset search filters.
+   */
+  searchProblems(keyword: string, limit?: number): Promise<LeetCodeTagProblem[]>;
+
+  /**
    * Fetch recent accepted submissions for a user (most recent 20-50).
    */
   getRecentSubmissions(username: string): Promise<LeetCodeSubmission[]>;

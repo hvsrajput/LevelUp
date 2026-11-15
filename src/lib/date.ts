@@ -118,3 +118,44 @@ export function formatDateDisplay(dateStr: string): string {
     year: "numeric",
   }).format(d);
 }
+
+/**
+ * Calculates the Monday "YYYY-MM-DD" of the calendar week containing dateStr.
+ * Week starts on Monday (ISO-8601).
+ */
+export function getMondayOfWeek(dateStr: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw new Error(`Invalid date string format: ${dateStr}. Expected YYYY-MM-DD.`);
+  }
+  const d = new Date(`${dateStr}T00:00:00.000Z`);
+  const day = d.getUTCDay(); // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  return addDays(dateStr, diffToMonday);
+}
+
+/**
+ * Returns a human-friendly range display (e.g. "Nov 16 to Nov 22") for the week starting at mondayStr.
+ */
+export function getWeekRangeDisplay(mondayStr: string): {
+  startDisplay: string;
+  endDisplay: string;
+  weekEnd: string;
+  label: string;
+} {
+  const sundayStr = addDays(mondayStr, 6);
+  const startD = new Date(`${mondayStr}T00:00:00.000Z`);
+  const endD = new Date(`${sundayStr}T00:00:00.000Z`);
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+  });
+  const startDisplay = fmt.format(startD);
+  const endDisplay = fmt.format(endD);
+  return {
+    startDisplay,
+    endDisplay,
+    weekEnd: sundayStr,
+    label: `Week of ${startDisplay} to ${endDisplay} · 14 challenges`,
+  };
+}

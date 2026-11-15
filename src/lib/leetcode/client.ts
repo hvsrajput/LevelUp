@@ -38,7 +38,8 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
   ): Promise<Record<string, any> | null> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      Referer: "https://leetcode.com",
+      Referer: "https://leetcode.com/problemset/",
+      Origin: "https://leetcode.com",
       "User-Agent":
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     };
@@ -54,12 +55,24 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
     }
 
     if (!res.ok) {
-      throw new Error(`LeetCode GraphQL error: ${res.statusText}`);
+      let bodyText = "";
+      try {
+        bodyText = (await res.text()).slice(0, 500);
+      } catch {
+        bodyText = res.statusText;
+      }
+      throw new Error(`LeetCode GraphQL ${res.status}: ${bodyText}`);
     }
 
     const json = await res.json();
-    if (json.errors) {
-      throw new Error(json.errors[0]?.message || "GraphQL error occurred");
+    if (json.errors && Array.isArray(json.errors) && json.errors.length > 0) {
+      const firstMessage =
+        json.errors[0]?.message ||
+        (typeof json.errors[0] === "string"
+          ? json.errors[0]
+          : JSON.stringify(json.errors[0])) ||
+        "GraphQL error occurred";
+      throw new Error(`LeetCode GraphQL 200: ${firstMessage}`);
     }
 
     return json.data;
@@ -171,36 +184,14 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
     }
 
     // 2. Query question by number through LeetCode's problemset
-    const query = `
-      query problemsetQuestionList($filters: QuestionListFilterInput) {
-        problemsetQuestionList(
-          categorySlug: ""
-          filters: $filters
-          limit: 1
-        ) {
-          questions: data {
-            questionFrontendId
-            title
-            titleSlug
-            difficulty
-            topicTags {
-              name
-            }
-          }
-        }
-      }
-    `;
-
     try {
-      const data = await this.graphqlQuery(query, {
+      const questions = await this.queryProblemset({
         filters: { searchKeywords: String(questionNumber) },
+        limit: 10,
+        skip: 0,
       });
 
-      const question = data?.problemsetQuestionList?.questions?.find(
-        (q: { questionFrontendId: string; titleSlug: string }) =>
-          parseInt(q.questionFrontendId, 10) === questionNumber
-      );
-
+      const question = questions.find((q) => q.questionId === questionNumber);
       if (question) {
         return this.getProblemBySlug(question.titleSlug);
       }
@@ -211,20 +202,34 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
     return null;
   }
 
-  async getProblemsByTag(tagSlug: string, limit: number = 50): Promise<LeetCodeTagProblem[]> {
+  /**
+   * Internal helper querying LeetCode problemset with GraphQL variables and validation
+   */
+  private async queryProblemset(options: {
+    filters?: {
+      tags?: string[];
+      difficulty?: "EASY" | "MEDIUM" | "HARD";
+      searchKeywords?: string;
+    };
+    limit?: number;
+    skip?: number;
+  }): Promise<LeetCodeTagProblem[]> {
     const query = `
-      query problemsetQuestionList($filters: QuestionListFilterInput, $limit: Int) {
-        problemsetQuestionList(
-          categorySlug: ""
-          filters: $filters
+      query problemsetQuestionList($categorySlug: String, $limit: Int, $skip: Int, $filters: QuestionListFilterInput) {
+        problemsetQuestionList: questionList(
+          categorySlug: $categorySlug
           limit: $limit
+          skip: $skip
+          filters: $filters
         ) {
+          total: totalNum
           questions: data {
-            questionFrontendId
+            acRate
+            difficulty
+            frontendQuestionId: questionFrontendId
+            paidOnly: isPaidOnly
             title
             titleSlug
-            difficulty
-            isPaidOnly
             topicTags {
               name
               slug
@@ -234,32 +239,102 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
       }
     `;
 
+    const variables = {
+      categorySlug: "",
+      limit: options.limit ?? 50,
+      skip: options.skip ?? 0,
+      filters: options.filters ?? {},
+    };
+
+    const data = await this.graphqlQuery(query, variables);
+
+    if (!data?.problemsetQuestionList || !Array.isArray(data.problemsetQuestionList.questions)) {
+      throw new Error("Invalid LeetCode response: problemsetQuestionList.questions missing or not an array");
+    }
+
+    interface RawQuestionItem {
+      frontendQuestionId?: string | number;
+      title?: string;
+      titleSlug?: string;
+      difficulty?: string;
+      paidOnly?: boolean;
+      topicTags?: Array<{ name?: string; slug?: string }>;
+    }
+
+    const rawQuestions = data.problemsetQuestionList.questions as RawQuestionItem[];
+    return rawQuestions.map((q) => {
+      const qId = parseInt(String(q.frontendQuestionId || ""), 10);
+      if (isNaN(qId) || qId <= 0) {
+        throw new Error(
+          `Invalid LeetCode problem item: question id "${q.frontendQuestionId}" is not numeric`
+        );
+      }
+      if (!q.title || typeof q.title !== "string" || !q.title.trim()) {
+        throw new Error(`Invalid LeetCode problem item #${qId}: missing or invalid title`);
+      }
+      if (!q.titleSlug || typeof q.titleSlug !== "string" || !q.titleSlug.trim()) {
+        throw new Error(`Invalid LeetCode problem item #${qId}: missing or invalid titleSlug`);
+      }
+
+      const diffUpper = String(q.difficulty || "").toUpperCase();
+      if (diffUpper !== "EASY" && diffUpper !== "MEDIUM" && diffUpper !== "HARD") {
+        throw new Error(
+          `Invalid LeetCode problem item #${qId}: difficulty "${q.difficulty}" must be EASY, MEDIUM, or HARD`
+        );
+      }
+
+      const topicTags = Array.isArray(q.topicTags)
+        ? q.topicTags
+            .map((t) => (typeof t === "string" ? t : t?.name || ""))
+            .filter(Boolean)
+        : [];
+
+      return {
+        questionId: qId,
+        title: q.title.trim(),
+        titleSlug: q.titleSlug.trim(),
+        difficulty: diffUpper as "EASY" | "MEDIUM" | "HARD",
+        paidOnly: Boolean(q.paidOnly),
+        topicTags,
+      };
+    });
+  }
+
+  async getProblemsByTag(tagSlug: string, limit: number = 50): Promise<LeetCodeTagProblem[]> {
     try {
-      const data = await this.graphqlQuery(query, {
+      return await this.queryProblemset({
         filters: { tags: [tagSlug] },
         limit,
       });
-
-      interface RawQuestionItem {
-        questionFrontendId: string;
-        title: string;
-        titleSlug: string;
-        difficulty?: string;
-        isPaidOnly?: boolean;
-        topicTags?: Array<{ name: string }>;
-      }
-
-      const questions = (data?.problemsetQuestionList?.questions || []) as RawQuestionItem[];
-      return questions.map((q) => ({
-        questionId: parseInt(q.questionFrontendId, 10),
-        title: q.title,
-        titleSlug: q.titleSlug,
-        difficulty: (q.difficulty || "MEDIUM").toUpperCase() as "EASY" | "MEDIUM" | "HARD",
-        paidOnly: Boolean(q.isPaidOnly),
-        topicTags: Array.isArray(q.topicTags) ? q.topicTags.map((t) => t.name) : [],
-      }));
     } catch (err) {
       console.warn(`Failed to fetch LeetCode problems for tag ${tagSlug}:`, err);
+      return [];
+    }
+  }
+
+  async getProblemsByDifficulty(
+    difficulty: "EASY" | "MEDIUM" | "HARD",
+    limit: number = 50,
+    skip: number = 0
+  ): Promise<LeetCodeTagProblem[]> {
+    return this.queryProblemset({
+      filters: { difficulty },
+      limit,
+      skip,
+    });
+  }
+
+  async searchProblems(
+    keyword: string,
+    limit: number = 10
+  ): Promise<LeetCodeTagProblem[]> {
+    try {
+      return await this.queryProblemset({
+        filters: { searchKeywords: keyword.trim() },
+        limit,
+      });
+    } catch (err) {
+      console.warn(`Failed to search LeetCode problems for keyword "${keyword}":`, err);
       return [];
     }
   }
@@ -340,6 +415,59 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
   }
 }
 
+const MOCK_PROBLEMS_BY_TAG: Record<string, LeetCodeTagProblem[]> = {
+  "heap-priority-queue": [
+    { questionId: 703, title: "Kth Largest Element in a Stream", titleSlug: "kth-largest-element-in-a-stream", difficulty: "EASY", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+    { questionId: 1046, title: "Last Stone Weight", titleSlug: "last-stone-weight", difficulty: "EASY", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+    { questionId: 973, title: "K Closest Points to Origin", titleSlug: "k-closest-points-to-origin", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+    { questionId: 215, title: "Kth Largest Element in an Array", titleSlug: "kth-largest-element-in-an-array", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+    { questionId: 621, title: "Task Scheduler", titleSlug: "task-scheduler", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+    { questionId: 295, title: "Find Median from Data Stream", titleSlug: "find-median-from-data-stream", difficulty: "HARD", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+  ],
+  "graph": [
+    { questionId: 200, title: "Number of Islands", titleSlug: "number-of-islands", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph", "DFS", "BFS"] },
+    { questionId: 133, title: "Clone Graph", titleSlug: "clone-graph", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph", "DFS", "BFS"] },
+    { questionId: 417, title: "Pacific Atlantic Water Flow", titleSlug: "pacific-atlantic-water-flow", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+    { questionId: 207, title: "Course Schedule", titleSlug: "course-schedule", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+    { questionId: 210, title: "Course Schedule II", titleSlug: "course-schedule-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+    { questionId: 323, title: "Number of Connected Components in an Undirected Graph", titleSlug: "number-of-connected-components-in-an-undirected-graph", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+    { questionId: 269, title: "Alien Dictionary", titleSlug: "alien-dictionary", difficulty: "HARD", paidOnly: false, topicTags: ["Graph"] },
+  ],
+  "dynamic-programming": [
+    { questionId: 70, title: "Climbing Stairs", titleSlug: "climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
+    { questionId: 746, title: "Min Cost Climbing Stairs", titleSlug: "min-cost-climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
+    { questionId: 198, title: "House Robber", titleSlug: "house-robber", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+    { questionId: 213, title: "House Robber II", titleSlug: "house-robber-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+    { questionId: 322, title: "Coin Change", titleSlug: "coin-change", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+    { questionId: 300, title: "Longest Increasing Subsequence", titleSlug: "longest-increasing-subsequence", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+    { questionId: 1143, title: "Longest Common Subsequence", titleSlug: "longest-common-subsequence", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+  ],
+  "trie": [
+    { questionId: 208, title: "Implement Trie (Prefix Tree)", titleSlug: "implement-trie-prefix-tree", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Trie"] },
+    { questionId: 211, title: "Design Add and Search Words Data Structure", titleSlug: "design-add-and-search-words-data-structure", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Trie"] },
+    { questionId: 212, title: "Word Search II", titleSlug: "word-search-ii", difficulty: "HARD", paidOnly: false, topicTags: ["Trie"] },
+  ],
+  "backtracking": [
+    { questionId: 78, title: "Subsets", titleSlug: "subsets", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+    { questionId: 39, title: "Combination Sum", titleSlug: "combination-sum", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+    { questionId: 46, title: "Permutations", titleSlug: "permutations", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+    { questionId: 90, title: "Subsets II", titleSlug: "subsets-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+    { questionId: 79, title: "Word Search", titleSlug: "word-search", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+    { questionId: 51, title: "N-Queens", titleSlug: "n-queens", difficulty: "HARD", paidOnly: false, topicTags: ["Backtracking"] },
+  ],
+  "monotonic-stack": [
+    { questionId: 739, title: "Daily Temperatures", titleSlug: "daily-temperatures", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Monotonic Stack"] },
+    { questionId: 84, title: "Largest Rectangle in Histogram", titleSlug: "largest-rectangle-in-histogram", difficulty: "HARD", paidOnly: false, topicTags: ["Monotonic Stack"] },
+    { questionId: 85, title: "Maximal Rectangle", titleSlug: "maximal-rectangle", difficulty: "HARD", paidOnly: false, topicTags: ["Monotonic Stack"] },
+  ],
+  "sliding-window": [
+    { questionId: 121, title: "Best Time to Buy and Sell Stock", titleSlug: "best-time-to-buy-and-sell-stock", difficulty: "EASY", paidOnly: false, topicTags: ["Sliding Window"] },
+    { questionId: 3, title: "Longest Substring Without Repeating Characters", titleSlug: "longest-substring-without-repeating-characters", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Sliding Window"] },
+    { questionId: 424, title: "Longest Repeating Character Replacement", titleSlug: "longest-repeating-character-replacement", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Sliding Window"] },
+    { questionId: 76, title: "Minimum Window Substring", titleSlug: "minimum-window-substring", difficulty: "HARD", paidOnly: false, topicTags: ["Sliding Window"] },
+  ],
+};
+
 /**
  * Deterministic Mock Client for Tests and Offline Environments
  */
@@ -400,61 +528,77 @@ export class MockLeetCodeClient implements ILeetCodeClient {
   }
 
   async getProblemsByTag(tagSlug: string, limit: number = 50): Promise<LeetCodeTagProblem[]> {
-    const mockProblemsByTag: Record<string, LeetCodeTagProblem[]> = {
-      "heap-priority-queue": [
-        { questionId: 703, title: "Kth Largest Element in a Stream", titleSlug: "kth-largest-element-in-a-stream", difficulty: "EASY", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
-        { questionId: 1046, title: "Last Stone Weight", titleSlug: "last-stone-weight", difficulty: "EASY", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
-        { questionId: 973, title: "K Closest Points to Origin", titleSlug: "k-closest-points-to-origin", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
-        { questionId: 215, title: "Kth Largest Element in an Array", titleSlug: "kth-largest-element-in-an-array", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
-        { questionId: 621, title: "Task Scheduler", titleSlug: "task-scheduler", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
-        { questionId: 295, title: "Find Median from Data Stream", titleSlug: "find-median-from-data-stream", difficulty: "HARD", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
-      ],
-      "graph": [
-        { questionId: 200, title: "Number of Islands", titleSlug: "number-of-islands", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph", "DFS", "BFS"] },
-        { questionId: 133, title: "Clone Graph", titleSlug: "clone-graph", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph", "DFS", "BFS"] },
-        { questionId: 417, title: "Pacific Atlantic Water Flow", titleSlug: "pacific-atlantic-water-flow", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
-        { questionId: 207, title: "Course Schedule", titleSlug: "course-schedule", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
-        { questionId: 210, title: "Course Schedule II", titleSlug: "course-schedule-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
-        { questionId: 323, title: "Number of Connected Components in an Undirected Graph", titleSlug: "number-of-connected-components-in-an-undirected-graph", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
-        { questionId: 269, title: "Alien Dictionary", titleSlug: "alien-dictionary", difficulty: "HARD", paidOnly: false, topicTags: ["Graph"] },
-      ],
-      "dynamic-programming": [
-        { questionId: 70, title: "Climbing Stairs", titleSlug: "climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
-        { questionId: 746, title: "Min Cost Climbing Stairs", titleSlug: "min-cost-climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
-        { questionId: 198, title: "House Robber", titleSlug: "house-robber", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
-        { questionId: 213, title: "House Robber II", titleSlug: "house-robber-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
-        { questionId: 322, title: "Coin Change", titleSlug: "coin-change", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
-        { questionId: 300, title: "Longest Increasing Subsequence", titleSlug: "longest-increasing-subsequence", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
-        { questionId: 1143, title: "Longest Common Subsequence", titleSlug: "longest-common-subsequence", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
-      ],
-      "trie": [
-        { questionId: 208, title: "Implement Trie (Prefix Tree)", titleSlug: "implement-trie-prefix-tree", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Trie"] },
-        { questionId: 211, title: "Design Add and Search Words Data Structure", titleSlug: "design-add-and-search-words-data-structure", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Trie"] },
-        { questionId: 212, title: "Word Search II", titleSlug: "word-search-ii", difficulty: "HARD", paidOnly: false, topicTags: ["Trie"] },
-      ],
-      "backtracking": [
-        { questionId: 78, title: "Subsets", titleSlug: "subsets", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
-        { questionId: 39, title: "Combination Sum", titleSlug: "combination-sum", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
-        { questionId: 46, title: "Permutations", titleSlug: "permutations", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
-        { questionId: 90, title: "Subsets II", titleSlug: "subsets-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
-        { questionId: 79, title: "Word Search", titleSlug: "word-search", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
-        { questionId: 51, title: "N-Queens", titleSlug: "n-queens", difficulty: "HARD", paidOnly: false, topicTags: ["Backtracking"] },
-      ],
-      "monotonic-stack": [
-        { questionId: 739, title: "Daily Temperatures", titleSlug: "daily-temperatures", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Monotonic Stack"] },
-        { questionId: 84, title: "Largest Rectangle in Histogram", titleSlug: "largest-rectangle-in-histogram", difficulty: "HARD", paidOnly: false, topicTags: ["Monotonic Stack"] },
-        { questionId: 85, title: "Maximal Rectangle", titleSlug: "maximal-rectangle", difficulty: "HARD", paidOnly: false, topicTags: ["Monotonic Stack"] },
-      ],
-      "sliding-window": [
-        { questionId: 121, title: "Best Time to Buy and Sell Stock", titleSlug: "best-time-to-buy-and-sell-stock", difficulty: "EASY", paidOnly: false, topicTags: ["Sliding Window"] },
-        { questionId: 3, title: "Longest Substring Without Repeating Characters", titleSlug: "longest-substring-without-repeating-characters", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Sliding Window"] },
-        { questionId: 424, title: "Longest Repeating Character Replacement", titleSlug: "longest-repeating-character-replacement", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Sliding Window"] },
-        { questionId: 76, title: "Minimum Window Substring", titleSlug: "minimum-window-substring", difficulty: "HARD", paidOnly: false, topicTags: ["Sliding Window"] },
-      ],
-    };
-
-    const list = mockProblemsByTag[tagSlug] || [];
+    const list = MOCK_PROBLEMS_BY_TAG[tagSlug] || [];
     return list.slice(0, limit);
+  }
+
+  async getProblemsByDifficulty(
+    difficulty: "EASY" | "MEDIUM" | "HARD",
+    limit: number = 50,
+    skip: number = 0
+  ): Promise<LeetCodeTagProblem[]> {
+    const pool = new Map<number, LeetCodeTagProblem>();
+
+    for (const p of CURATED_CATALOG_PROBLEMS) {
+      if ((p.difficulty || "MEDIUM").toUpperCase() === difficulty && p.leetcodeQuestionId) {
+        pool.set(p.leetcodeQuestionId, {
+          questionId: p.leetcodeQuestionId,
+          title: p.title,
+          titleSlug: p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          difficulty: p.difficulty,
+          paidOnly: false,
+          topicTags: p.topicTags || [],
+        });
+      }
+    }
+
+    for (const tagList of Object.values(MOCK_PROBLEMS_BY_TAG)) {
+      for (const p of tagList) {
+        if (p.difficulty === difficulty && !pool.has(p.questionId)) {
+          pool.set(p.questionId, p);
+        }
+      }
+    }
+
+    const allMatching = Array.from(pool.values());
+    const actualSkip = allMatching.length > 0 ? skip % allMatching.length : 0;
+    return allMatching.slice(actualSkip, actualSkip + limit);
+  }
+
+  async searchProblems(
+    keyword: string,
+    limit: number = 10
+  ): Promise<LeetCodeTagProblem[]> {
+    const q = keyword.toLowerCase().trim();
+    const pool = new Map<number, LeetCodeTagProblem>();
+
+    // 1. Check curated catalog problems
+    for (const c of CURATED_CATALOG_PROBLEMS) {
+      if (!c.leetcodeQuestionId) continue;
+      const t = c.title.toLowerCase();
+      if (t.includes(q) || q.includes(t)) {
+        pool.set(c.leetcodeQuestionId, {
+          questionId: c.leetcodeQuestionId,
+          title: c.title,
+          titleSlug: c.slug || c.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          difficulty: c.difficulty,
+          paidOnly: false,
+          topicTags: c.topicTags,
+        });
+      }
+    }
+
+    // 2. Check mock problems by tag
+    for (const tagList of Object.values(MOCK_PROBLEMS_BY_TAG)) {
+      for (const p of tagList) {
+        const t = p.title.toLowerCase();
+        if ((t.includes(q) || q.includes(t)) && !pool.has(p.questionId)) {
+          pool.set(p.questionId, p);
+        }
+      }
+    }
+
+    return Array.from(pool.values()).slice(0, limit);
   }
 
   async getRecentSubmissions(_username: string): Promise<LeetCodeSubmission[]> {

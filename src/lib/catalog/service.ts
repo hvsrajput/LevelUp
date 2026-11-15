@@ -377,6 +377,8 @@ export async function getUnsolvedCatalogForUser(
 
   if (context?.userProblems && Array.isArray(context.userProblems)) {
     userProblems = context.userProblems;
+  } else if (userId === "anonymous") {
+    userProblems = [];
   } else if (prisma.problem?.findMany) {
     try {
       const res = await prisma.problem.findMany({

@@ -153,6 +153,11 @@ NEXTAUTH_URL="http://localhost:3000"
 
 # Optional: LLM API key for live generative expansions (falls back to deterministic grounded synthesis)
 GEMINI_API_KEY=""
+
+# Optional: Kill switch for automatic/background LeetCode top-ups (default: false)
+# When set to true, weekly-catalog top-up skips LeetCode completely with zero network calls.
+# User-initiated LeetCode features (Import by #, 24h sync, paste import) remain functional.
+DISABLE_LEETCODE_TOPUP="false"
 ```
 
 ### 3. Installation & Database Setup

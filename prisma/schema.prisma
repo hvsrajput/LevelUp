@@ -49,6 +49,7 @@ model User {
   groupMembers   GroupMember[]
   roadmaps       Roadmap[]
   dailyQuestions DailyQuestion[]
+  weeklyChallengeSets WeeklyChallengeSet[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -314,6 +315,8 @@ model CatalogProblem {
   // Embedding for vector search — handled via raw SQL
   // embedding Unsupported("vector(1536)")?
 
+  weeklyChallengeItems WeeklyChallengeItem[]
+
   createdAt DateTime @default(now())
 
   @@index([slug])
@@ -394,3 +397,44 @@ model DailyQuestion {
   @@unique([userId, date])
   @@index([userId])
 }
+
+// =============================================================================
+// Weekly Catalog Challenges (14 Problems: 4 Easy, 4 Medium, 6 Hard)
+// =============================================================================
+
+model WeeklyChallengeSet {
+  id                 String    @id @default(cuid())
+  userId             String
+  weekStart          String    // YYYY-MM-DD (Monday of current week in user timezone)
+  createdAt          DateTime  @default(now())
+  lastTopUpAttemptAt DateTime?
+  lastTopUpError     String?
+
+  user  User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items WeeklyChallengeItem[]
+
+  @@unique([userId, weekStart])
+  @@index([userId])
+}
+
+model WeeklyChallengeItem {
+  id               String     @id @default(cuid())
+  setId            String
+  catalogProblemId String
+  difficulty       Difficulty
+  position         Int        // 1..14
+
+  set            WeeklyChallengeSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  catalogProblem CatalogProblem     @relation(fields: [catalogProblemId], references: [id], onDelete: Cascade)
+
+  @@unique([setId, catalogProblemId])
+  @@index([setId])
+  @@index([catalogProblemId])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+

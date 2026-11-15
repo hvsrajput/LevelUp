@@ -11,7 +11,8 @@ import {
   scheduleRoadmapProblems,
   type RoadmapWeeklyPlan,
 } from "../roadmap";
-import { getLeetCodeClient, MockLeetCodeClient } from "@/lib/leetcode/client";
+import { MockLeetCodeClient } from "@/lib/leetcode/client";
+import { prisma } from "@/lib/prisma";
 import type { CatalogProblemItem } from "@/lib/catalog/catalog-data";
 
 describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
@@ -125,10 +126,22 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
 
   describe("Catalog Batch Import & Partial Failure Handling", () => {
     it("reports partial failures without blocking remaining imports", async () => {
-      const client = getLeetCodeClient();
-      vi.spyOn(client, "getProblemByNumber").mockImplementation(async (num: number) => {
+      vi.spyOn(prisma.catalogProblem, "findFirst").mockResolvedValue(null);
+      vi.spyOn(prisma.catalogProblem, "upsert").mockResolvedValue({
+        id: "mock-id",
+        title: "Problem 8888",
+        slug: "problem-8888",
+        difficulty: "MEDIUM",
+        topicTags: [],
+        patternTag: null,
+        summary: "",
+        leetcodeQuestionId: 8888,
+        createdAt: new Date(),
+      });
+
+      vi.spyOn(MockLeetCodeClient.prototype, "getProblemByNumber").mockImplementation(async (num: number) => {
         if (num === 999999) {
-          throw new Error("Problem not found on LeetCode");
+          throw new Error("Question #999999 could not be found on LeetCode");
         }
         return {
           questionId: num,
@@ -141,8 +154,8 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
         };
       });
 
-      const report = await importProblemsToCatalog([56, 999999]);
-      expect(report.imported).toContain(56);
+      const report = await importProblemsToCatalog([8888, 999999]);
+      expect(report.imported).toContain(8888);
       expect(report.failed.length).toBe(1);
       expect(report.failed[0].questionNumber).toBe(999999);
       expect(report.failed[0].reason).toContain("could not be found");
