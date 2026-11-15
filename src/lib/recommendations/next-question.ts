@@ -7,6 +7,7 @@ import {
   CURATED_CATALOG_PROBLEMS,
   getLeetCodeProblemUrl,
 } from "@/lib/catalog/catalog-data";
+import { getUnsolvedCatalogForUser } from "@/lib/catalog/service";
 
 export interface NextQuestionResult {
   problem: {
@@ -156,8 +157,18 @@ export async function getNextRecommendedQuestion(
   // Identify topics with lowest coverage
   allTopics.sort((a, b) => (topicCounts[a] || 0) - (topicCounts[b] || 0));
 
+  // Fetch candidates from shared unsolved catalog helper
+  const unsolvedResult = await getUnsolvedCatalogForUser(userId, { limit: 200 }, 1, {
+    userProblems: (solvedProblems || []).map((s) => ({
+      id: s.id,
+      title: s.title,
+      status: "SOLVED",
+    })),
+  });
+  const pool = unsolvedResult.problems.length > 0 ? unsolvedResult.problems : CURATED_CATALOG_PROBLEMS;
+
   for (const topic of allTopics) {
-    const candidate = CURATED_CATALOG_PROBLEMS.find(
+    const candidate = pool.find(
       (c) =>
         c.topicTags.some((t) => t.toLowerCase() === topic.toLowerCase()) &&
         !solvedTitles.has(c.title.toLowerCase())
@@ -189,7 +200,7 @@ export async function getNextRecommendedQuestion(
   }
 
   // Priority 4: Cold Start (Default foundational problem)
-  const fallback = CURATED_CATALOG_PROBLEMS[0];
+  const fallback = pool[0] || CURATED_CATALOG_PROBLEMS[0];
   return {
     problem: {
       id: "catalog-contains-duplicate",

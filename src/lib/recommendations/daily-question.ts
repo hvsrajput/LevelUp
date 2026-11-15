@@ -7,6 +7,7 @@ import {
   CURATED_CATALOG_PROBLEMS,
   getLeetCodeProblemUrl,
 } from "@/lib/catalog/catalog-data";
+import { getUnsolvedCatalogForUser } from "@/lib/catalog/service";
 
 export interface DailyQuestionResult {
   dailyQuestionId: string;
@@ -207,8 +208,13 @@ export async function getOrCreateDailyQuestion(
     }
   }
 
-  // Find candidate problem from studied topics or core catalog
-  let candidate = CURATED_CATALOG_PROBLEMS.find(
+  // Find candidate problem from unsolved catalog using shared helper
+  const unsolvedResult = await getUnsolvedCatalogForUser(userId, { limit: 200 }, 1, {
+    userProblems: (solvedProblems || []).map((s) => ({ title: s.title, status: "SOLVED" })),
+  });
+  const pool = unsolvedResult.problems.length > 0 ? unsolvedResult.problems : CURATED_CATALOG_PROBLEMS;
+
+  let candidate = pool.find(
     (c) =>
       c.difficulty === targetDifficulty &&
       !solvedTitles.has(c.title.toLowerCase()) &&
@@ -219,7 +225,7 @@ export async function getOrCreateDailyQuestion(
 
   // Fallback to any unsolved problem
   if (!candidate) {
-    candidate = CURATED_CATALOG_PROBLEMS.find(
+    candidate = pool.find(
       (c) =>
         !solvedTitles.has(c.title.toLowerCase()) &&
         !recentAssignedTitles.has(c.title.toLowerCase())
@@ -228,7 +234,7 @@ export async function getOrCreateDailyQuestion(
 
   // Final fallback
   if (!candidate) {
-    candidate = CURATED_CATALOG_PROBLEMS[0];
+    candidate = pool[0] || CURATED_CATALOG_PROBLEMS[0];
   }
 
   const studiedTopicsList = Array.from(studiedTopicNames);

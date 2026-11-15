@@ -4,11 +4,13 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import {
   CURATED_CATALOG_PROBLEMS,
   getLeetCodeProblemUrl,
   type CatalogProblemItem,
 } from "@/lib/catalog/catalog-data";
+import { getUnsolvedCatalogForUser } from "@/lib/catalog/service";
 import { CURATED_DSA_PATTERNS } from "@/lib/rag/patterns-data";
 import { retrieveNearestPatterns } from "@/lib/rag/service";
 import {
@@ -20,6 +22,11 @@ import {
 import { computeStreak, type StreakResult } from "@/lib/streak";
 import type { RoadmapDraft } from "@/lib/custom-roadmap/types";
 import { titleToSlug } from "@/lib/custom-roadmap/parser";
+import {
+  generateProposalForShortfalls,
+  type ShortfallSlot,
+  type RoadmapProposal,
+} from "./roadmap-proposals";
 
 export interface GenerateRoadmapOptions {
   userId: string;
@@ -633,6 +640,7 @@ function scoreProblemRelevance(prob: CatalogProblemItem, topics: string[]): numb
 export interface ScheduledRoadmapResult {
   items: SyllabusItemDef[];
   limitedTopicsNote: string | null;
+  shortfalls: ShortfallSlot[];
 }
 
 /**
@@ -641,10 +649,11 @@ export interface ScheduledRoadmapResult {
  */
 export function scheduleRoadmapProblems(options: {
   weeklyPlan: RoadmapWeeklyPlan;
-  solvedProblemTitles: string[];
+  solvedProblemTitles?: string[];
+  catalogPool?: CatalogProblemItem[];
   level: "beginner" | "intermediate" | "advanced";
 }): ScheduledRoadmapResult {
-  const { weeklyPlan, solvedProblemTitles, level } = options;
+  const { weeklyPlan, solvedProblemTitles = [], catalogPool, level } = options;
   const numWeeks = weeklyPlan.weeks.length;
   const solvedSet = new Set(solvedProblemTitles.map((t) => t.toLowerCase().trim()));
 
@@ -653,15 +662,17 @@ export function scheduleRoadmapProblems(options: {
   // Global tracker for strictly unique problems in this roadmap
   const usedProblemTitles = new Set<string>();
   const limitedTopics = new Set<string>();
+  const shortfalls: ShortfallSlot[] = [];
 
   const scheduledItems: SyllabusItemDef[] = [];
+  const basePool = catalogPool && catalogPool.length > 0 ? catalogPool : CURATED_CATALOG_PROBLEMS;
 
   for (let wIdx = 0; wIdx < numWeeks; wIdx++) {
     const week = weeklyPlan.weeks[wIdx];
     const target = weeklyTargets[wIdx];
 
     // Candidate problems from catalog: exclude solved and globally already allocated
-    const availableCatalog = CURATED_CATALOG_PROBLEMS.filter(
+    const availableCatalog = basePool.filter(
       (p) =>
         !solvedSet.has(p.title.toLowerCase().trim()) &&
         !usedProblemTitles.has(p.title.toLowerCase().trim())
@@ -715,9 +726,15 @@ export function scheduleRoadmapProblems(options: {
         weekProblems.push(chosen);
       } else {
         // Catalog lacks problems for this week's topics
-        for (const ft of week.focusTopics) {
-          limitedTopics.add(ft);
-        }
+        const missingTopic =
+          week.focusTopics[weekProblems.length % week.focusTopics.length] || "Practice";
+        limitedTopics.add(missingTopic);
+        shortfalls.push({
+          weekNumber: week.weekNumber,
+          dayNumber: weekProblems.length + 1,
+          topicName: missingTopic,
+          targetDifficulty: desiredDiff,
+        });
       }
     }
 
@@ -798,6 +815,7 @@ export function scheduleRoadmapProblems(options: {
   return {
     items: scheduledItems,
     limitedTopicsNote,
+    shortfalls,
   };
 }
 
@@ -827,81 +845,83 @@ export function buildSyllabus(
 // Step 3: Database Persistence (createMany)
 // -----------------------------------------------------------------------------
 
-/**
- * Generate and persist a personalized roadmap for a user.
- * Uses a single LLM call for weekly outline, deterministic problem scheduling for 7 days,
- * and bulk createMany for high-latency database insertion.
- */
-export async function generateAndPersistRoadmap(options: GenerateRoadmapOptions) {
-  const { userId, goal, level, timeline } = options;
-  const numWeeks = parseInt(timeline, 10) || 8;
-
-  // 1. Fetch user timezone to compute starting schedule dates
-  const user = prisma.user?.findUnique
-    ? await prisma.user.findUnique({
-        where: { id: userId },
-        select: { timezone: true },
-      })
-    : null;
-  const userTimezone = sanitizeTimezone(user?.timezone || DEFAULT_TIMEZONE);
-  const startDate = getTodayInTimezone(userTimezone);
-
-  // 2. Fetch user's solved problems to exclude them from the catalog candidates
-  const solved = prisma.problem?.findMany
-    ? await prisma.problem.findMany({
-        where: { userId, status: "SOLVED" },
-        select: { title: true },
-      })
-    : [];
-  const solvedProblemTitles = Array.isArray(solved) ? solved.map((s) => s.title) : [];
-
-  // 3. Step A: One LLM call (or deterministic blueprint fallback) to generate weekly themes
-  const weeklyPlan = await generateWeeklyPlanWithLLM({
+export async function persistActiveRoadmap(options: {
+  userId: string;
+  roadmapId?: string;
+  title: string;
+  goal: string;
+  level: string;
+  timeline: string;
+  limitedTopicsNote: string | null;
+  syllabus: SyllabusItemDef[];
+  startDate: string;
+}): Promise<string> {
+  const {
+    userId,
+    roadmapId,
+    title,
     goal,
     level,
-    numWeeks,
-  });
+    timeline,
+    limitedTopicsNote,
+    syllabus,
+    startDate,
+  } = options;
 
-  // 4. Step B: Deterministic 7-day-per-week problem scheduling
-  const { items: syllabus, limitedTopicsNote } = scheduleRoadmapProblems({
-    weeklyPlan,
-    solvedProblemTitles,
-    level,
-  });
-
-  // 5. Deactivate previous active roadmap (do not delete)
+  // 1. Deactivate previous active roadmaps
   if (prisma.roadmap?.updateMany) {
     await prisma.roadmap.updateMany({
-      where: { userId, isActive: true },
+      where: {
+        userId,
+        isActive: true,
+        ...(roadmapId ? { NOT: { id: roadmapId } } : {}),
+      },
       data: { isActive: false },
     });
-  } else if (prisma.roadmap?.deleteMany) {
+  } else if (prisma.roadmap?.deleteMany && !roadmapId) {
     await prisma.roadmap.deleteMany({
       where: { userId },
     });
   }
 
-  // 6. Create roadmap header record
-  const created = await prisma.roadmap.create({
-    data: {
-      userId,
-      title: `${goal} Master Plan (${timeline})`,
-      goal,
-      level,
-      timeline,
-      limitedTopicsNote,
-      source: "GENERATED",
-      isActive: true,
-    },
-  });
+  let finalRoadmapId = roadmapId;
 
-  // 7. Bulk insert roadmap items via createMany for minimal latency
+  if (roadmapId) {
+    await prisma.roadmap.update({
+      where: { id: roadmapId },
+      data: {
+        title,
+        goal,
+        level,
+        timeline,
+        limitedTopicsNote,
+        isActive: true,
+        customDraft: Prisma.DbNull,
+      },
+    });
+  } else {
+    const created = await prisma.roadmap.create({
+      data: {
+        userId,
+        title,
+        goal,
+        level,
+        timeline,
+        limitedTopicsNote,
+        source: "GENERATED",
+        isActive: true,
+      },
+    });
+    finalRoadmapId = created.id;
+  }
+
+  // 2. Bulk insert roadmap items via createMany for minimal latency
   const itemsToInsert = syllabus.map((item) => {
     const dayOffset = (item.weekNumber - 1) * 7 + (item.dayIndex - 1);
     const scheduledDate = addDays(startDate, dayOffset);
 
     return {
-      roadmapId: created.id,
+      roadmapId: finalRoadmapId!,
       weekNumber: item.weekNumber,
       dayNumber: item.dayIndex,
       dayIndex: item.dayIndex,
@@ -920,7 +940,149 @@ export async function generateAndPersistRoadmap(options: GenerateRoadmapOptions)
     });
   }
 
-  return created;
+  return finalRoadmapId!;
+}
+
+export type GenerateRoadmapResult =
+  | { status: "CREATED"; roadmapId: string }
+  | { status: "PROPOSAL"; draftId: string; proposal: RoadmapProposal };
+
+/**
+ * Generate and persist a personalized roadmap for a user.
+ * Uses a single LLM call for weekly outline, deterministic problem scheduling for 7 days,
+ * and handles shortfall proposals or fallback.
+ */
+export async function generateAndPersistRoadmap(
+  options: GenerateRoadmapOptions
+): Promise<GenerateRoadmapResult> {
+  const { userId, goal, level, timeline } = options;
+  const numWeeks = parseInt(timeline, 10) || 8;
+
+  // 1. Fetch user timezone to compute starting schedule dates
+  const user = prisma.user?.findUnique
+    ? await prisma.user.findUnique({
+        where: { id: userId },
+        select: { timezone: true },
+      })
+    : null;
+  const userTimezone = sanitizeTimezone(user?.timezone || DEFAULT_TIMEZONE);
+  const startDate = getTodayInTimezone(userTimezone);
+
+  // 2. Fetch user's solved problems to exclude them from the catalog candidates
+  const solved = prisma.problem?.findMany
+    ? await prisma.problem.findMany({
+        where: { userId, status: "SOLVED" },
+        select: { title: true, leetcodeQuestionId: true },
+      })
+    : [];
+  const solvedRows = Array.isArray(solved) ? solved : [];
+  const solvedProblemTitles = solvedRows.map((s) => s.title);
+  const userSolvedLcIds = new Set<number>();
+  const userSolvedTitles = new Set<string>();
+  for (const r of solvedRows) {
+    if (r.leetcodeQuestionId != null) userSolvedLcIds.add(r.leetcodeQuestionId);
+    if (r.title) userSolvedTitles.add(r.title.toLowerCase().trim());
+  }
+
+  // Exclude solved problems using shared getUnsolvedCatalogForUser helper
+  const unsolvedCatalog = await getUnsolvedCatalogForUser(userId, { limit: 1000 }, 1, {
+    userProblems: solvedProblemTitles.map((t) => ({ title: t, status: "SOLVED" })),
+  });
+  const catalogPool = unsolvedCatalog.problems;
+
+  // 3. Step A: One LLM call (or deterministic blueprint fallback) to generate weekly themes
+  const weeklyPlan = await generateWeeklyPlanWithLLM({
+    goal,
+    level,
+    numWeeks,
+  });
+
+  // 4. Step B: Deterministic 7-day-per-week problem scheduling
+  const { items: syllabus, limitedTopicsNote, shortfalls } = scheduleRoadmapProblems({
+    weeklyPlan,
+    solvedProblemTitles,
+    catalogPool,
+    level,
+  });
+
+  // 5. If shortfalls exist, attempt to generate proposal from LeetCode
+  if (shortfalls && shortfalls.length > 0) {
+    let proposal: RoadmapProposal | null = null;
+    try {
+      proposal = await generateProposalForShortfalls({
+        shortfalls,
+        catalogPool,
+        userSolvedLcIds,
+        userSolvedTitles,
+      });
+    } catch {
+      proposal = null;
+    }
+
+    if (proposal && proposal.problems.length > 0) {
+      // Save draft (with 24h expiry) and return proposal
+      const draft = await prisma.roadmap.create({
+        data: {
+          userId,
+          title: `${goal} Master Plan (${timeline})`,
+          goal,
+          level,
+          timeline,
+          source: "GENERATED",
+          isActive: false,
+          customDraft: {
+            type: "ROADMAP_PROPOSAL_DRAFT",
+            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+            weeklyPlan,
+            proposal,
+            startDate,
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return {
+        status: "PROPOSAL",
+        draftId: draft.id,
+        proposal,
+      };
+    }
+
+    // LeetCode unreachable or no candidates -> fallback to available problems
+    const fallbackNote =
+      "Could not reach LeetCode; created the roadmap with the problems available";
+    const roadmapId = await persistActiveRoadmap({
+      userId,
+      title: `${goal} Master Plan (${timeline})`,
+      goal,
+      level,
+      timeline,
+      limitedTopicsNote: fallbackNote,
+      syllabus,
+      startDate,
+    });
+
+    return {
+      status: "CREATED",
+      roadmapId,
+    };
+  }
+
+  // No shortfall: create roadmap directly as active
+  const roadmapId = await persistActiveRoadmap({
+    userId,
+    title: `${goal} Master Plan (${timeline})`,
+    goal,
+    level,
+    timeline,
+    limitedTopicsNote,
+    syllabus,
+    startDate,
+  });
+
+  return {
+    status: "CREATED",
+    roadmapId,
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -987,6 +1149,22 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
   }
 
   // 2. Process roadmap items
+  const dbCatalogProblems = prisma.catalogProblem?.findMany
+    ? await prisma.catalogProblem.findMany({
+        select: { title: true, difficulty: true, slug: true, leetcodeQuestionId: true },
+      })
+    : [];
+  if (Array.isArray(dbCatalogProblems)) {
+    for (const p of dbCatalogProblems) {
+      catalogMap.set(p.title.toLowerCase().trim(), {
+        difficulty: p.difficulty as "EASY" | "MEDIUM" | "HARD",
+        url: p.slug
+          ? `https://leetcode.com/problems/${p.slug}/`
+          : getLeetCodeProblemUrl(p.title),
+      });
+    }
+  }
+
   const completedRoadmapDays: string[] = [];
   const itemsToUpdateCompleted: string[] = [];
   const itemsToUpdateIncomplete: string[] = [];

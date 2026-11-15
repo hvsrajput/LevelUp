@@ -91,15 +91,22 @@ export async function POST(req: Request) {
       );
     }
 
-    await generateAndPersistRoadmap({
+    const result = await generateAndPersistRoadmap({
       userId: session.user.id,
       goal,
       level,
       timeline,
     });
 
+    if (result.status === "PROPOSAL") {
+      return NextResponse.json(
+        { status: "PROPOSAL", draftId: result.draftId, proposal: result.proposal },
+        { status: 200 }
+      );
+    }
+
     const refreshed = await getUserRoadmapWithProgress(session.user.id);
-    return NextResponse.json({ roadmap: refreshed }, { status: 201 });
+    return NextResponse.json({ status: "CREATED", roadmap: refreshed }, { status: 201 });
   } catch (error) {
     console.error("Failed to generate roadmap:", error);
     return NextResponse.json(

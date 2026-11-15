@@ -6,6 +6,7 @@ import {
   ILeetCodeClient,
   LeetCodeProblem,
   LeetCodeSubmission,
+  LeetCodeTagProblem,
   LeetCodeUserVerification,
 } from "./types";
 import { CURATED_CATALOG_PROBLEMS } from "@/lib/catalog/catalog-data";
@@ -210,6 +211,59 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
     return null;
   }
 
+  async getProblemsByTag(tagSlug: string, limit: number = 50): Promise<LeetCodeTagProblem[]> {
+    const query = `
+      query problemsetQuestionList($filters: QuestionListFilterInput, $limit: Int) {
+        problemsetQuestionList(
+          categorySlug: ""
+          filters: $filters
+          limit: $limit
+        ) {
+          questions: data {
+            questionFrontendId
+            title
+            titleSlug
+            difficulty
+            isPaidOnly
+            topicTags {
+              name
+              slug
+            }
+          }
+        }
+      }
+    `;
+
+    try {
+      const data = await this.graphqlQuery(query, {
+        filters: { tags: [tagSlug] },
+        limit,
+      });
+
+      interface RawQuestionItem {
+        questionFrontendId: string;
+        title: string;
+        titleSlug: string;
+        difficulty?: string;
+        isPaidOnly?: boolean;
+        topicTags?: Array<{ name: string }>;
+      }
+
+      const questions = (data?.problemsetQuestionList?.questions || []) as RawQuestionItem[];
+      return questions.map((q) => ({
+        questionId: parseInt(q.questionFrontendId, 10),
+        title: q.title,
+        titleSlug: q.titleSlug,
+        difficulty: (q.difficulty || "MEDIUM").toUpperCase() as "EASY" | "MEDIUM" | "HARD",
+        paidOnly: Boolean(q.isPaidOnly),
+        topicTags: Array.isArray(q.topicTags) ? q.topicTags.map((t) => t.name) : [],
+      }));
+    } catch (err) {
+      console.warn(`Failed to fetch LeetCode problems for tag ${tagSlug}:`, err);
+      return [];
+    }
+  }
+
   async getRecentSubmissions(username: string): Promise<LeetCodeSubmission[]> {
     const query = `
       query recentAcSubmissions($username: String!) {
@@ -343,6 +397,64 @@ export class MockLeetCodeClient implements ILeetCodeClient {
       topicTags: match.topicTags,
       content: match.summary,
     };
+  }
+
+  async getProblemsByTag(tagSlug: string, limit: number = 50): Promise<LeetCodeTagProblem[]> {
+    const mockProblemsByTag: Record<string, LeetCodeTagProblem[]> = {
+      "heap-priority-queue": [
+        { questionId: 703, title: "Kth Largest Element in a Stream", titleSlug: "kth-largest-element-in-a-stream", difficulty: "EASY", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+        { questionId: 1046, title: "Last Stone Weight", titleSlug: "last-stone-weight", difficulty: "EASY", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+        { questionId: 973, title: "K Closest Points to Origin", titleSlug: "k-closest-points-to-origin", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+        { questionId: 215, title: "Kth Largest Element in an Array", titleSlug: "kth-largest-element-in-an-array", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+        { questionId: 621, title: "Task Scheduler", titleSlug: "task-scheduler", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+        { questionId: 295, title: "Find Median from Data Stream", titleSlug: "find-median-from-data-stream", difficulty: "HARD", paidOnly: false, topicTags: ["Heap (Priority Queue)"] },
+      ],
+      "graph": [
+        { questionId: 200, title: "Number of Islands", titleSlug: "number-of-islands", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph", "DFS", "BFS"] },
+        { questionId: 133, title: "Clone Graph", titleSlug: "clone-graph", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph", "DFS", "BFS"] },
+        { questionId: 417, title: "Pacific Atlantic Water Flow", titleSlug: "pacific-atlantic-water-flow", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+        { questionId: 207, title: "Course Schedule", titleSlug: "course-schedule", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+        { questionId: 210, title: "Course Schedule II", titleSlug: "course-schedule-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+        { questionId: 323, title: "Number of Connected Components in an Undirected Graph", titleSlug: "number-of-connected-components-in-an-undirected-graph", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Graph"] },
+        { questionId: 269, title: "Alien Dictionary", titleSlug: "alien-dictionary", difficulty: "HARD", paidOnly: false, topicTags: ["Graph"] },
+      ],
+      "dynamic-programming": [
+        { questionId: 70, title: "Climbing Stairs", titleSlug: "climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
+        { questionId: 746, title: "Min Cost Climbing Stairs", titleSlug: "min-cost-climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
+        { questionId: 198, title: "House Robber", titleSlug: "house-robber", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+        { questionId: 213, title: "House Robber II", titleSlug: "house-robber-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+        { questionId: 322, title: "Coin Change", titleSlug: "coin-change", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+        { questionId: 300, title: "Longest Increasing Subsequence", titleSlug: "longest-increasing-subsequence", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+        { questionId: 1143, title: "Longest Common Subsequence", titleSlug: "longest-common-subsequence", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
+      ],
+      "trie": [
+        { questionId: 208, title: "Implement Trie (Prefix Tree)", titleSlug: "implement-trie-prefix-tree", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Trie"] },
+        { questionId: 211, title: "Design Add and Search Words Data Structure", titleSlug: "design-add-and-search-words-data-structure", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Trie"] },
+        { questionId: 212, title: "Word Search II", titleSlug: "word-search-ii", difficulty: "HARD", paidOnly: false, topicTags: ["Trie"] },
+      ],
+      "backtracking": [
+        { questionId: 78, title: "Subsets", titleSlug: "subsets", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+        { questionId: 39, title: "Combination Sum", titleSlug: "combination-sum", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+        { questionId: 46, title: "Permutations", titleSlug: "permutations", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+        { questionId: 90, title: "Subsets II", titleSlug: "subsets-ii", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+        { questionId: 79, title: "Word Search", titleSlug: "word-search", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Backtracking"] },
+        { questionId: 51, title: "N-Queens", titleSlug: "n-queens", difficulty: "HARD", paidOnly: false, topicTags: ["Backtracking"] },
+      ],
+      "monotonic-stack": [
+        { questionId: 739, title: "Daily Temperatures", titleSlug: "daily-temperatures", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Monotonic Stack"] },
+        { questionId: 84, title: "Largest Rectangle in Histogram", titleSlug: "largest-rectangle-in-histogram", difficulty: "HARD", paidOnly: false, topicTags: ["Monotonic Stack"] },
+        { questionId: 85, title: "Maximal Rectangle", titleSlug: "maximal-rectangle", difficulty: "HARD", paidOnly: false, topicTags: ["Monotonic Stack"] },
+      ],
+      "sliding-window": [
+        { questionId: 121, title: "Best Time to Buy and Sell Stock", titleSlug: "best-time-to-buy-and-sell-stock", difficulty: "EASY", paidOnly: false, topicTags: ["Sliding Window"] },
+        { questionId: 3, title: "Longest Substring Without Repeating Characters", titleSlug: "longest-substring-without-repeating-characters", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Sliding Window"] },
+        { questionId: 424, title: "Longest Repeating Character Replacement", titleSlug: "longest-repeating-character-replacement", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Sliding Window"] },
+        { questionId: 76, title: "Minimum Window Substring", titleSlug: "minimum-window-substring", difficulty: "HARD", paidOnly: false, topicTags: ["Sliding Window"] },
+      ],
+    };
+
+    const list = mockProblemsByTag[tagSlug] || [];
+    return list.slice(0, limit);
   }
 
   async getRecentSubmissions(_username: string): Promise<LeetCodeSubmission[]> {

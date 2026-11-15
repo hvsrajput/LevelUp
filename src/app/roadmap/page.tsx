@@ -51,8 +51,10 @@ import {
 } from "lucide-react";
 import { formatDateDisplay } from "@/lib/date";
 import type { UserRoadmapData } from "@/lib/recommendations/roadmap";
+import type { RoadmapProposal } from "@/lib/recommendations/roadmap-proposals";
 import type { RoadmapDraft } from "@/lib/custom-roadmap/types";
 import { CustomRoadmapBuilder } from "@/components/custom-roadmap-builder";
+import { ImportProposalDialog } from "@/components/roadmap/import-proposal-dialog";
 
 export default function RoadmapPage() {
   const [data, setData] = useState<UserRoadmapData | null>(null);
@@ -61,6 +63,13 @@ export default function RoadmapPage() {
   const [customBuilderOpen, setCustomBuilderOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [isRescheduling, setIsRescheduling] = useState(false);
+
+  // Proposal dialog state (Change 3)
+  const [proposalData, setProposalData] = useState<{
+    draftId: string;
+    proposal: RoadmapProposal;
+  } | null>(null);
+  const [proposalDialogOpen, setProposalDialogOpen] = useState(false);
 
   // Generator form states
   const [goal, setGoal] = useState("Crack product-company interviews in 3 months; weak at DP and graphs");
@@ -101,8 +110,17 @@ export default function RoadmapPage() {
         });
         const json = await res.json();
         if (res.ok) {
-          setData(json.roadmap);
-          setDialogOpen(false);
+          if (json.status === "PROPOSAL") {
+            setProposalData({
+              draftId: json.draftId,
+              proposal: json.proposal,
+            });
+            setDialogOpen(false);
+            setProposalDialogOpen(true);
+          } else {
+            setData(json.roadmap);
+            setDialogOpen(false);
+          }
         } else {
           setFormError(json.error || "Failed to generate roadmap. Please check your inputs.");
         }
@@ -958,6 +976,21 @@ export default function RoadmapPage() {
         }
         existingActiveRoadmap={Boolean(data?.roadmap.id)}
       />
+
+      {/* Import Proposal Modal (Change 3) */}
+      {proposalData && (
+        <ImportProposalDialog
+          open={proposalDialogOpen}
+          onOpenChange={setProposalDialogOpen}
+          draftId={proposalData.draftId}
+          proposal={proposalData.proposal}
+          onCompleted={(refreshed) => {
+            setData(refreshed);
+            setProposalDialogOpen(false);
+            setProposalData(null);
+          }}
+        />
+      )}
     </div>
   );
 }

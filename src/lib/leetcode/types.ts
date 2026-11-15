@@ -32,6 +32,15 @@ export interface LeetCodeUserVerification {
   error?: string;
 }
 
+export interface LeetCodeTagProblem {
+  questionId: number;
+  title: string;
+  titleSlug: string;
+  difficulty: "EASY" | "MEDIUM" | "HARD";
+  paidOnly: boolean;
+  topicTags: string[];
+}
+
 export interface ILeetCodeClient {
   /**
    * Verify whether a LeetCode username exists and is publicly accessible.
@@ -47,6 +56,11 @@ export interface ILeetCodeClient {
    * Fetch a single problem by its URL titleSlug (e.g. "two-sum").
    */
   getProblemBySlug(titleSlug: string): Promise<LeetCodeProblem | null>;
+
+  /**
+   * Fetch problem list by topic/tag slug (e.g. "heap-priority-queue", "graph").
+   */
+  getProblemsByTag(tagSlug: string, limit?: number): Promise<LeetCodeTagProblem[]>;
 
   /**
    * Fetch recent accepted submissions for a user (most recent 20-50).

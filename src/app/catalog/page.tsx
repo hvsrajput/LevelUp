@@ -22,6 +22,7 @@ import {
   BookOpen,
   Search,
   Plus,
+  Check,
   Loader2,
 } from "lucide-react";
 
@@ -34,6 +35,8 @@ interface CatalogItem {
   summary: string;
   leetcodeQuestionId?: number;
   url?: string | null;
+  isTracked?: boolean;
+  trackedProblemId?: string | null;
 }
 
 const TOPICS = [
@@ -58,6 +61,9 @@ function CatalogContent() {
   const [difficulty, setDifficulty] = useState(
     searchParams.get("difficulty") || "all"
   );
+  const [page, setPage] = useState(1);
+  const pageSize = 24;
+  const [totalPages, setTotalPages] = useState(1);
 
   const [problems, setProblems] = useState<CatalogItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -72,13 +78,15 @@ function CatalogContent() {
         if (search.trim()) query.set("search", search.trim());
         if (topic !== "All") query.set("topic", topic);
         if (difficulty !== "all") query.set("difficulty", difficulty);
-        query.set("limit", "100");
+        query.set("page", String(page));
+        query.set("limit", String(pageSize));
 
         const res = await fetch(`/api/catalog?${query.toString()}`);
         if (res.ok && !ignore) {
           const json = await res.json();
           setProblems(json.problems || []);
           setTotal(json.total || 0);
+          setTotalPages(json.totalPages || 1);
         }
       } catch {
         // ignore
@@ -91,7 +99,7 @@ function CatalogContent() {
     return () => {
       ignore = true;
     };
-  }, [search, topic, difficulty]);
+  }, [search, topic, difficulty, page, pageSize]);
 
   return (
     <div className="container mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
@@ -118,7 +126,10 @@ function CatalogContent() {
           <Input
             placeholder="Search catalog problems, summaries, or pattern tags..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="pl-9 text-xs bg-tint/60 border border-border/70 rounded-lg h-9"
           />
         </div>
@@ -128,7 +139,10 @@ function CatalogContent() {
             <Select
               value={topic}
               onValueChange={(val) => {
-                if (val) setTopic(val);
+                if (val) {
+                  setTopic(val);
+                  setPage(1);
+                }
               }}
             >
               <SelectTrigger className="h-9 bg-tint/60 border border-border/70 rounded-lg text-xs">
@@ -148,7 +162,10 @@ function CatalogContent() {
             <Select
               value={difficulty}
               onValueChange={(val) => {
-                if (val) setDifficulty(val);
+                if (val) {
+                  setDifficulty(val);
+                  setPage(1);
+                }
               }}
             >
               <SelectTrigger className="h-9 bg-tint/60 border border-border/70 rounded-lg text-xs">
@@ -167,7 +184,15 @@ function CatalogContent() {
 
       {/* Results Count */}
       <div className="flex items-center justify-between text-xs font-mono tabular-nums text-secondary px-1">
-        <span>Showing {problems.length} of {total} curated problems</span>
+        <span>
+          Showing {problems.length > 0 ? (page - 1) * pageSize + 1 : 0}–
+          {Math.min(page * pageSize, total)} of {total} curated problems
+        </span>
+        {totalPages > 1 && (
+          <span>
+            Page {page} of {totalPages}
+          </span>
+        )}
       </div>
 
       {/* Problems Grid */}
@@ -240,15 +265,51 @@ function CatalogContent() {
               </div>
 
               <div className="pt-3.5 border-t border-border/40 mt-3.5">
-                <Button asChild size="sm" variant="outline" className="w-full h-8 gap-1.5 rounded-lg bg-card border-border/70 hover:bg-tint font-semibold text-xs">
-                  <Link href={`/problems/new?catalogId=${encodeURIComponent(p.id || p.title)}`}>
-                    <Plus className="h-3.5 w-3.5" />
-                    Track in My Problems
-                  </Link>
-                </Button>
+                {p.isTracked && p.trackedProblemId ? (
+                  <Button asChild size="sm" variant="secondary" className="w-full h-8 gap-1.5 rounded-lg font-semibold text-xs border border-border/70 hover:bg-tint">
+                    <Link href={`/problems/${p.trackedProblemId}`}>
+                      <Check className="h-3.5 w-3.5 text-primary" />
+                      In My Problems
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button asChild size="sm" variant="outline" className="w-full h-8 gap-1.5 rounded-lg bg-card border-border/70 hover:bg-tint font-semibold text-xs">
+                    <Link href={`/problems/new?catalogId=${encodeURIComponent(p.id || p.title)}`}>
+                      <Plus className="h-3.5 w-3.5" />
+                      Track in My Problems
+                    </Link>
+                  </Button>
+                )}
               </div>
             </Card>
           ))}
+        </div>
+      )}
+
+      {/* Pagination Controls */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between border-t border-border/50 pt-4 mt-6">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="h-8 rounded-lg text-xs font-semibold"
+          >
+            Previous
+          </Button>
+          <span className="text-xs text-secondary font-mono">
+            Page {page} of {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="h-8 rounded-lg text-xs font-semibold"
+          >
+            Next
+          </Button>
         </div>
       )}
     </div>

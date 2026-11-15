@@ -188,6 +188,28 @@ export async function POST(request: Request) {
 
   // Use a transaction to ensure atomicity: problem + topics + test cases
   const problem = await prisma.$transaction(async (tx) => {
+    // Check if the user already tracks this catalog or leetcode problem to prevent duplicate copies
+    if (problemData.catalogProblemId || problemData.leetcodeQuestionId) {
+      const existing = await tx.problem.findFirst({
+        where: {
+          userId: session.user.id,
+          OR: [
+            ...(problemData.catalogProblemId ? [{ catalogProblemId: problemData.catalogProblemId }] : []),
+            ...(problemData.leetcodeQuestionId != null ? [{ leetcodeQuestionId: problemData.leetcodeQuestionId }] : []),
+          ],
+        },
+        include: {
+          topics: { include: { topic: true } },
+          testCases: true,
+          submissions: true,
+        },
+      });
+
+      if (existing) {
+        return existing;
+      }
+    }
+
     // 1. Upsert topics (create if they don't exist)
     const topicRecords = await Promise.all(
       topicNames.map((name) =>

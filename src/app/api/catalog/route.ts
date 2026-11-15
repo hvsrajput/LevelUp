@@ -3,7 +3,8 @@
 // =============================================================================
 
 import { NextResponse } from "next/server";
-import { getCatalogProblems } from "@/lib/catalog/service";
+import { auth } from "@/lib/auth";
+import { getCatalogProblems, getUnsolvedCatalogForUser } from "@/lib/catalog/service";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -15,10 +16,31 @@ export async function GET(req: Request) {
     | "HARD"
     | undefined;
   const search = searchParams.get("search") || undefined;
-  const limit = Math.min(Number(searchParams.get("limit")) || 50, 100);
-  const offset = Number(searchParams.get("offset")) || 0;
+  const limit = Math.min(Math.max(Number(searchParams.get("limit")) || 24, 1), 100);
+  const page = Math.max(Number(searchParams.get("page")) || 1, 1);
+  const offset = searchParams.has("offset")
+    ? Number(searchParams.get("offset"))
+    : (page - 1) * limit;
 
   try {
+    const session = await auth();
+    const userId = session?.user?.id;
+
+    if (userId) {
+      const result = await getUnsolvedCatalogForUser(
+        userId,
+        {
+          topic,
+          difficulty,
+          search,
+          limit,
+          offset,
+        },
+        page
+      );
+      return NextResponse.json(result);
+    }
+
     const result = await getCatalogProblems({
       topic,
       difficulty,
@@ -27,7 +49,12 @@ export async function GET(req: Request) {
       offset,
     });
 
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      page,
+      pageSize: limit,
+      totalPages: Math.ceil(result.total / limit) || 1,
+    });
   } catch (error) {
     console.error("Failed to query catalog:", error);
     return NextResponse.json(
