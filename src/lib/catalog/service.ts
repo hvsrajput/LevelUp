@@ -9,6 +9,7 @@ import {
   getLeetCodeProblemUrl,
   type CatalogProblemItem,
 } from "./catalog-data";
+import { sanitizeCatalogTags, sanitizePatternTag } from "./dedup";
 
 export interface CatalogQueryFilters {
   topic?: string;
@@ -30,6 +31,8 @@ function toNormalizedItem(p: CatalogProblemItem, index: number): CatalogProblemI
   return {
     ...p,
     id: p.id || `catalog-${index + 1}`,
+    topicTags: sanitizeCatalogTags(p.topicTags || []),
+    patternTag: sanitizePatternTag(p.patternTag) || "general",
     url: p.url ?? getLeetCodeProblemUrl(p.title),
   };
 }
@@ -82,9 +85,9 @@ export async function getCatalogProblems(
           title: p.title,
           difficulty: p.difficulty as "EASY" | "MEDIUM" | "HARD",
           topicTags: Array.isArray(p.topicTags)
-            ? (p.topicTags as string[])
+            ? sanitizeCatalogTags(p.topicTags as string[])
             : [],
-          patternTag: p.patternTag || "general",
+          patternTag: sanitizePatternTag(p.patternTag) || "general",
           summary: p.summary,
           url: inMemoryMatch?.url ?? getLeetCodeProblemUrl(p.title),
         };
@@ -166,9 +169,9 @@ export async function getCatalogProblemById(
           title: found.title,
           difficulty: found.difficulty as "EASY" | "MEDIUM" | "HARD",
           topicTags: Array.isArray(found.topicTags)
-            ? (found.topicTags as string[])
+            ? sanitizeCatalogTags(found.topicTags as string[])
             : [],
-          patternTag: found.patternTag || "general",
+          patternTag: sanitizePatternTag(found.patternTag) || "general",
           summary: found.summary,
           url: inMemoryMatch?.url ?? getLeetCodeProblemUrl(found.title),
         };

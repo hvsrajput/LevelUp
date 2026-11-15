@@ -48,7 +48,7 @@ const TOPICS = [
   "Tree",
   "Graph",
   "Dynamic Programming",
-];
+].filter((t) => !t.startsWith("#"));
 
 function CatalogContent() {
   const searchParams = useSearchParams();
@@ -212,21 +212,27 @@ function CatalogContent() {
                   </Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {p.topicTags.map((tag) => (
-                    <Badge
-                      key={tag}
-                      variant="outline"
-                      className="text-xs px-2 py-0.5 rounded-md bg-tint/60 border-border/70 text-secondary font-medium"
-                    >
-                      {tag}
-                    </Badge>
-                  ))}
-                  <Badge
-                    variant="outline"
-                    className="text-xs px-2 py-0.5 font-mono text-secondary rounded-md bg-tint/40 border-border/70"
-                  >
-                    #{p.patternTag}
-                  </Badge>
+                  {p.topicTags
+                    .filter((tag) => !tag.startsWith("#"))
+                    .map((tag) => (
+                      <Badge
+                        key={tag}
+                        variant="outline"
+                        className="text-xs px-2 py-0.5 rounded-md bg-tint/60 border-border/70 text-secondary font-medium"
+                      >
+                        {tag}
+                      </Badge>
+                    ))}
+                  {p.patternTag &&
+                    !p.patternTag.startsWith("#") &&
+                    p.patternTag !== "imported-from-leetcode" && (
+                      <Badge
+                        variant="outline"
+                        className="text-xs px-2 py-0.5 font-mono text-secondary rounded-md bg-tint/40 border-border/70"
+                      >
+                        #{p.patternTag}
+                      </Badge>
+                    )}
                 </div>
                 <p className="text-xs text-secondary line-clamp-3 leading-relaxed pt-0.5">
                   {p.summary}

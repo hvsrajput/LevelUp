@@ -332,13 +332,21 @@ export async function confirmLeetCodeImport(
   }
 
   // 4. Optionally register in CatalogProblem so discoverable globally
-  const catalogRows = validProblems.map((p) => ({
-    title: p.title,
-    difficulty: p.difficulty,
-    topicTags: p.topics,
-    patternTag: "imported-from-leetcode",
-    summary: `LeetCode Problem #${p.id}: ${p.title}`,
-  }));
+  const catalogRows = validProblems.map((p) => {
+    const slug = (p.slug || p.title)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "");
+    return {
+      title: p.title,
+      slug,
+      leetcodeQuestionId: p.id,
+      difficulty: p.difficulty,
+      topicTags: p.topics.filter((t) => typeof t === "string" && !t.startsWith("#")),
+      patternTag: null,
+      summary: `LeetCode Problem #${p.id}: ${p.title}`,
+    };
+  });
 
   if (catalogRows.length > 0) {
     try {

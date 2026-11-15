@@ -1,58 +1,107 @@
 // =============================================================================
-// Seed Script: Seed Problem Catalog into Neon PostgreSQL
+// Seed Script: Seed Problem Catalog into Neon PostgreSQL (Idempotent)
 // =============================================================================
 
 import { PrismaClient } from "@prisma/client";
 import { CURATED_CATALOG_PROBLEMS } from "../src/lib/catalog/catalog-data";
+import { sanitizeCatalogTags, sanitizePatternTag, generateCatalogSlug } from "../src/lib/catalog/dedup";
 
 const prisma = new PrismaClient();
 
-async function main() {
+export async function seedCatalog(client: PrismaClient = prisma) {
   console.log(`Starting seeding of ${CURATED_CATALOG_PROBLEMS.length} catalog problems...`);
 
   let createdCount = 0;
   let updatedCount = 0;
 
   for (const problem of CURATED_CATALOG_PROBLEMS) {
-    const existing = await prisma.catalogProblem.findFirst({
-      where: { title: problem.title },
-    });
+    const slug = generateCatalogSlug(problem.title);
+    const topicTags = sanitizeCatalogTags(problem.topicTags || []);
+    const patternTag = sanitizePatternTag(problem.patternTag);
 
-    if (existing) {
-      await prisma.catalogProblem.update({
-        where: { id: existing.id },
-        data: {
-          difficulty: problem.difficulty,
-          topicTags: problem.topicTags,
-          patternTag: problem.patternTag,
-          summary: problem.summary,
-        },
+    if (problem.leetcodeQuestionId != null) {
+      const existing = await client.catalogProblem.findUnique({
+        where: { leetcodeQuestionId: problem.leetcodeQuestionId },
       });
-      updatedCount++;
+
+      if (existing) {
+        await client.catalogProblem.update({
+          where: { leetcodeQuestionId: problem.leetcodeQuestionId },
+          data: {
+            title: problem.title,
+            slug,
+            difficulty: problem.difficulty,
+            topicTags,
+            patternTag,
+            summary: problem.summary,
+          },
+        });
+        updatedCount++;
+      } else {
+        await client.catalogProblem.create({
+          data: {
+            title: problem.title,
+            slug,
+            leetcodeQuestionId: problem.leetcodeQuestionId,
+            difficulty: problem.difficulty,
+            topicTags,
+            patternTag,
+            summary: problem.summary,
+          },
+        });
+        createdCount++;
+      }
     } else {
-      await prisma.catalogProblem.create({
-        data: {
-          title: problem.title,
-          difficulty: problem.difficulty,
-          topicTags: problem.topicTags,
-          patternTag: problem.patternTag,
-          summary: problem.summary,
-        },
+      const existing = await client.catalogProblem.findUnique({
+        where: { slug },
       });
-      createdCount++;
+
+      if (existing) {
+        await client.catalogProblem.update({
+          where: { slug },
+          data: {
+            title: problem.title,
+            difficulty: problem.difficulty,
+            topicTags,
+            patternTag,
+            summary: problem.summary,
+          },
+        });
+        updatedCount++;
+      } else {
+        await client.catalogProblem.create({
+          data: {
+            title: problem.title,
+            slug,
+            difficulty: problem.difficulty,
+            topicTags,
+            patternTag,
+            summary: problem.summary,
+          },
+        });
+        createdCount++;
+      }
     }
   }
 
   console.log(
     `✅ Seeding complete! Created: ${createdCount}, Updated: ${updatedCount}, Total: ${CURATED_CATALOG_PROBLEMS.length}`
   );
+
+  return { createdCount, updatedCount, total: CURATED_CATALOG_PROBLEMS.length };
 }
 
-main()
-  .catch((e) => {
-    console.error("❌ Error seeding problem catalog:", e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+async function main() {
+  await seedCatalog(prisma);
+}
+
+if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+  main()
+    .catch((e) => {
+      console.error("❌ Error seeding problem catalog:", e);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}

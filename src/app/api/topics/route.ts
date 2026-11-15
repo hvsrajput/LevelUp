@@ -35,12 +35,14 @@ export async function GET() {
     },
   });
 
-  const formatted = topics.map((t) => ({
-    id: t.id,
-    name: t.name,
-    slug: t.slug,
-    count: t._count.problems,
-  }));
+  const formatted = topics
+    .filter((t) => !t.name.startsWith("#"))
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      slug: t.slug,
+      count: t._count.problems,
+    }));
 
   return NextResponse.json(formatted);
 }

@@ -165,6 +165,7 @@ model Problem {
   @@index([userId, status])
   @@index([userId, difficulty])
   @@index([userId, catalogProblemId])
+  @@index([userId, leetcodeQuestionId, status])
 }
 
 // =============================================================================
@@ -301,17 +302,22 @@ model DsaPattern {
 // =============================================================================
 
 model CatalogProblem {
-  id         String     @id @default(cuid())
-  title      String
-  difficulty Difficulty
-  topicTags  Json       // string[] — tags like "Array", "DP", "Graph"
-  patternTag String?    // e.g., "sliding-window", "monotonic-stack"
-  summary    String     @db.Text
+  id                 String     @id @default(cuid())
+  title              String
+  slug               String?    @unique
+  leetcodeQuestionId Int?       @unique
+  difficulty         Difficulty
+  topicTags          Json       // string[] — tags like "Array", "DP", "Graph"
+  patternTag         String?    // e.g., "sliding-window", "monotonic-stack"
+  summary            String     @db.Text
 
   // Embedding for vector search — handled via raw SQL
   // embedding Unsupported("vector(1536)")?
 
   createdAt DateTime @default(now())
+
+  @@index([slug])
+  @@index([leetcodeQuestionId])
 }
 
 // =============================================================================

@@ -150,15 +150,26 @@ export async function syncRecentSubmissions(
 
         // Ensure problem is in CatalogProblem
         const catalogMatch = await prisma.catalogProblem.findFirst({
-          where: { title },
+          where: {
+            OR: [
+              { leetcodeQuestionId: questionId },
+              { title },
+            ],
+          },
         });
         if (!catalogMatch) {
+          const slug = title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/(^-|-$)/g, "");
           await prisma.catalogProblem.create({
             data: {
               title,
+              slug,
+              leetcodeQuestionId: questionId,
               difficulty,
-              topicTags,
-              patternTag: "imported-from-leetcode",
+              topicTags: topicTags.filter((t) => typeof t === "string" && !t.startsWith("#")),
+              patternTag: null,
               summary: description.slice(0, 300),
             },
           }).catch(() => {});
@@ -248,15 +259,26 @@ export async function importProblemByNumber(
 
   // Ensure catalog has it
   const inCatalog = await prisma.catalogProblem.findFirst({
-    where: { title: details.title },
+    where: {
+      OR: [
+        { leetcodeQuestionId: details.questionId },
+        { title: details.title },
+      ],
+    },
   });
   if (!inCatalog) {
+    const slug = (details.titleSlug || details.title)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "");
     await prisma.catalogProblem.create({
       data: {
         title: details.title,
+        slug,
+        leetcodeQuestionId: details.questionId,
         difficulty: details.difficulty,
-        topicTags: details.topicTags,
-        patternTag: "imported-from-leetcode",
+        topicTags: details.topicTags.filter((t) => typeof t === "string" && !t.startsWith("#")),
+        patternTag: null,
         summary: details.content.slice(0, 300),
       },
     }).catch(() => {});
