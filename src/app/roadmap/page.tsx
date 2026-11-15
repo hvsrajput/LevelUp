@@ -54,7 +54,7 @@ import type { UserRoadmapData } from "@/lib/recommendations/roadmap";
 import type { RoadmapProposal } from "@/lib/recommendations/roadmap-proposals";
 import type { RoadmapDraft } from "@/lib/custom-roadmap/types";
 import { CustomRoadmapBuilder } from "@/components/custom-roadmap-builder";
-import { ImportProposalDialog } from "@/components/roadmap/import-proposal-dialog";
+import { RoadmapImportPreviewDialog } from "@/components/roadmap/roadmap-import-preview-dialog";
 
 export default function RoadmapPage() {
   const [data, setData] = useState<UserRoadmapData | null>(null);
@@ -977,13 +977,13 @@ export default function RoadmapPage() {
         existingActiveRoadmap={Boolean(data?.roadmap.id)}
       />
 
-      {/* Import Proposal Modal (Change 3) */}
+      {/* Roadmap Import Preview Modal */}
       {proposalData && (
-        <ImportProposalDialog
+        <RoadmapImportPreviewDialog
           open={proposalDialogOpen}
           onOpenChange={setProposalDialogOpen}
-          draftId={proposalData.draftId}
-          proposal={proposalData.proposal}
+          generatedDraftId={proposalData.draftId}
+          generatedProposal={proposalData.proposal}
           onCompleted={(refreshed) => {
             setData(refreshed);
             setProposalDialogOpen(false);

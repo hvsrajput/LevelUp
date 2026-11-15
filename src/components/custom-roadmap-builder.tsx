@@ -40,6 +40,7 @@ import type {
   Issue,
 } from "@/lib/custom-roadmap/types";
 import type { UserRoadmapData } from "@/lib/recommendations/roadmap";
+import { RoadmapImportPreviewDialog } from "@/components/roadmap/roadmap-import-preview-dialog";
 
 const EXAMPLE_PASTE_TEXT = `Week 1: Arrays & Hashing
 Day 1
@@ -121,8 +122,8 @@ function CustomRoadmapBuilderModal({
   // Resolution state
   const [resolvedDraft, setResolvedDraft] = useState<ResolvedDraft | null>(null);
   const [isResolving, setIsResolving] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
 
   // Current draft in memory
   const currentDraft: RoadmapDraft = useMemo(() => {
@@ -363,8 +364,8 @@ function CustomRoadmapBuilderModal({
     }
   };
 
-  // Save handler
-  const handleSave = async () => {
+  // Save handler: validates blocking errors and opens Roadmap Import Preview
+  const handleSave = () => {
     setSaveError(null);
     if (hasBlockingErrors) {
       setSaveError("Please resolve all blocking errors before creating the roadmap.");
@@ -376,32 +377,8 @@ function CustomRoadmapBuilderModal({
       return;
     }
 
-    setIsSaving(true);
-    try {
-      const payload =
-        mode === "paste"
-          ? { text: pasteText, title }
-          : { draft: { title, weeks } };
-
-      const res = await fetch("/api/roadmap/custom", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const json = await res.json();
-      if (res.ok) {
-        onRoadmapSaved(json.roadmap);
-        onOpenChange(false);
-      } else {
-        setSaveError(json.error || "Failed to save custom roadmap.");
-      }
-    } catch {
-      setSaveError("Network error. Please try again.");
-    } finally {
-      setIsSaving(false);
-      setShowConfirmArchive(false);
-    }
+    setShowConfirmArchive(false);
+    setPreviewDialogOpen(true);
   };
 
   return (
@@ -516,10 +493,9 @@ function CustomRoadmapBuilderModal({
                   size="sm"
                   variant="default"
                   onClick={handleSave}
-                  disabled={isSaving}
+                  disabled={previewDialogOpen}
                   className="h-8 text-xs font-semibold rounded-lg"
                 >
-                  {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                   Confirm & Archive Previous
                 </Button>
               </div>
@@ -811,15 +787,26 @@ function CustomRoadmapBuilderModal({
             <Button
               type="button"
               onClick={handleSave}
-              disabled={hasBlockingErrors || isSaving || (resolvedDraft?.totals.questions || 0) === 0}
+              disabled={hasBlockingErrors || previewDialogOpen || (resolvedDraft?.totals.questions || 0) === 0}
               className="h-9 px-4 rounded-lg text-xs font-semibold gap-1.5"
             >
-              {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Create Roadmap
             </Button>
           </div>
         </DialogFooter>
       </DialogContent>
+
+      <RoadmapImportPreviewDialog
+        open={previewDialogOpen}
+        onOpenChange={setPreviewDialogOpen}
+        customDraft={currentDraft}
+        localResolved={resolvedDraft}
+        onCompleted={(roadmap) => {
+          onRoadmapSaved(roadmap);
+          onOpenChange(false);
+          setPreviewDialogOpen(false);
+        }}
+      />
     </Dialog>
   );
 }

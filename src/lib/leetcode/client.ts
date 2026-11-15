@@ -434,6 +434,7 @@ const MOCK_PROBLEMS_BY_TAG: Record<string, LeetCodeTagProblem[]> = {
     { questionId: 269, title: "Alien Dictionary", titleSlug: "alien-dictionary", difficulty: "HARD", paidOnly: false, topicTags: ["Graph"] },
   ],
   "dynamic-programming": [
+    { questionId: 53, title: "Maximum Subarray", titleSlug: "maximum-subarray", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Array", "Divide and Conquer", "Dynamic Programming"] },
     { questionId: 70, title: "Climbing Stairs", titleSlug: "climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
     { questionId: 746, title: "Min Cost Climbing Stairs", titleSlug: "min-cost-climbing-stairs", difficulty: "EASY", paidOnly: false, topicTags: ["Dynamic Programming"] },
     { questionId: 198, title: "House Robber", titleSlug: "house-robber", difficulty: "MEDIUM", paidOnly: false, topicTags: ["Dynamic Programming"] },
@@ -497,34 +498,67 @@ export class MockLeetCodeClient implements ILeetCodeClient {
       (c) => c.leetcodeQuestionId === questionNumber
     );
 
-    if (!match) return null;
+    if (match) {
+      return {
+        questionId: questionNumber,
+        title: match.title,
+        titleSlug: match.title.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s+/g, "-"),
+        difficulty: match.difficulty,
+        topicTags: match.topicTags,
+        content: match.summary,
+      };
+    }
 
-    return {
-      questionId: questionNumber,
-      title: match.title,
-      titleSlug: match.title.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s+/g, "-"),
-      difficulty: match.difficulty,
-      topicTags: match.topicTags,
-      content: match.summary,
-    };
+    for (const tagList of Object.values(MOCK_PROBLEMS_BY_TAG)) {
+      const p = tagList.find((item) => item.questionId === questionNumber);
+      if (p) {
+        return {
+          questionId: p.questionId,
+          title: p.title,
+          titleSlug: p.titleSlug,
+          difficulty: p.difficulty,
+          topicTags: p.topicTags,
+          content: `${p.title} problem description.`,
+        };
+      }
+    }
+
+    return null;
   }
 
   async getProblemBySlug(titleSlug: string): Promise<LeetCodeProblem | null> {
+    const norm = titleSlug.toLowerCase();
     const match = CURATED_CATALOG_PROBLEMS.find((c) => {
       const slug = c.title.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s+/g, "-");
-      return slug === titleSlug.toLowerCase();
+      return slug === norm;
     });
 
-    if (!match) return null;
+    if (match) {
+      return {
+        questionId: match.leetcodeQuestionId || 1,
+        title: match.title,
+        titleSlug,
+        difficulty: match.difficulty,
+        topicTags: match.topicTags,
+        content: match.summary,
+      };
+    }
 
-    return {
-      questionId: match.leetcodeQuestionId || 1,
-      title: match.title,
-      titleSlug,
-      difficulty: match.difficulty,
-      topicTags: match.topicTags,
-      content: match.summary,
-    };
+    for (const tagList of Object.values(MOCK_PROBLEMS_BY_TAG)) {
+      const p = tagList.find((item) => item.titleSlug.toLowerCase() === norm);
+      if (p) {
+        return {
+          questionId: p.questionId,
+          title: p.title,
+          titleSlug: p.titleSlug,
+          difficulty: p.difficulty,
+          topicTags: p.topicTags,
+          content: `${p.title} problem description.`,
+        };
+      }
+    }
+
+    return null;
   }
 
   async getProblemsByTag(tagSlug: string, limit: number = 50): Promise<LeetCodeTagProblem[]> {
@@ -580,7 +614,7 @@ export class MockLeetCodeClient implements ILeetCodeClient {
         pool.set(c.leetcodeQuestionId, {
           questionId: c.leetcodeQuestionId,
           title: c.title,
-          titleSlug: c.slug || c.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          titleSlug: c.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
           difficulty: c.difficulty,
           paidOnly: false,
           topicTags: c.topicTags,
