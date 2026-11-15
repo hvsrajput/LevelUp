@@ -135,6 +135,7 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
           questionFrontendId
           title
           titleSlug
+          isPaidOnly
           difficulty
           topicTags {
             name
@@ -156,6 +157,7 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
         difficulty: q.difficulty.toUpperCase() as "EASY" | "MEDIUM" | "HARD",
         topicTags: q.topicTags?.map((t: { name: string }) => t.name) || [],
         content: q.content ? stripHtml(q.content) : "No description available.",
+        paidOnly: Boolean(q.isPaidOnly),
       };
     } catch {
       return null;
@@ -193,7 +195,20 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
 
       const question = questions.find((q) => q.questionId === questionNumber);
       if (question) {
-        return this.getProblemBySlug(question.titleSlug);
+        const live = await this.getProblemBySlug(question.titleSlug);
+        if (live) {
+          live.paidOnly = live.paidOnly || question.paidOnly;
+          return live;
+        }
+        return {
+          questionId: question.questionId,
+          title: question.title,
+          titleSlug: question.titleSlug,
+          difficulty: question.difficulty,
+          topicTags: question.topicTags,
+          content: `${question.title} problem description.`,
+          paidOnly: question.paidOnly,
+        };
       }
     } catch {
       // fallback
@@ -506,6 +521,7 @@ export class MockLeetCodeClient implements ILeetCodeClient {
         difficulty: match.difficulty,
         topicTags: match.topicTags,
         content: match.summary,
+        paidOnly: false,
       };
     }
 
@@ -519,6 +535,7 @@ export class MockLeetCodeClient implements ILeetCodeClient {
           difficulty: p.difficulty,
           topicTags: p.topicTags,
           content: `${p.title} problem description.`,
+          paidOnly: p.paidOnly ?? false,
         };
       }
     }
@@ -541,6 +558,7 @@ export class MockLeetCodeClient implements ILeetCodeClient {
         difficulty: match.difficulty,
         topicTags: match.topicTags,
         content: match.summary,
+        paidOnly: false,
       };
     }
 
@@ -554,6 +572,7 @@ export class MockLeetCodeClient implements ILeetCodeClient {
           difficulty: p.difficulty,
           topicTags: p.topicTags,
           content: `${p.title} problem description.`,
+          paidOnly: p.paidOnly ?? false,
         };
       }
     }

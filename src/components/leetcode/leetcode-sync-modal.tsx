@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo, useRef } from "react";
+import { useRouter } from "next/navigation";
 import {
   Dialog,
   DialogBody,
@@ -21,7 +22,10 @@ import {
 import {
   previewLeetCodeImportAction,
   confirmLeetCodeImportAction,
+  importProblemNumbersChunkAction,
 } from "@/actions/leetcode-import";
+import { parseProblemNumbers } from "@/lib/leetcode/parse-problem-numbers";
+import type { ImportNumberItemResult } from "@/lib/leetcode/sync-service";
 import {
   Loader2,
   RefreshCw,
@@ -43,6 +47,7 @@ interface LeetCodeSyncModalProps {
 }
 
 export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"link" | "sync24h" | "paste" | "importNumber">("link");
 
@@ -81,13 +86,39 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
 
   // Import by number state
   const [questionNumberInput, setQuestionNumberInput] = useState("");
-  const [isImportingNumber, setIsImportingNumber] = useState(false);
-  const [importNumberSuccess, setImportNumberSuccess] = useState<{
-    title: string;
-    shortCode: string;
-    alreadyExisted: boolean;
-  } | null>(null);
+  const [isImportingNumbers, setIsImportingNumbers] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
+  const [numberImportResults, setNumberImportResults] = useState<ImportNumberItemResult[]>([]);
   const [importNumberError, setImportNumberError] = useState<string | null>(null);
+  const isCancelledRef = useRef(false);
+
+  const parsedNumbers = useMemo(
+    () => parseProblemNumbers(questionNumberInput),
+    [questionNumberInput]
+  );
+
+  const summaryLine = useMemo(() => {
+    if (numberImportResults.length === 0) return null;
+    const imported = numberImportResults.filter((r) => r.outcome === "IMPORTED").length;
+    const alreadyTracked = numberImportResults.filter((r) => r.outcome === "ALREADY_TRACKED").length;
+    const failed = numberImportResults.filter((r) => r.outcome === "FAILED").length;
+    const notFound = numberImportResults.filter((r) => r.outcome === "NOT_FOUND").length;
+    const paidOnly = numberImportResults.filter((r) => r.outcome === "PAID_ONLY").length;
+
+    const parts: string[] = [];
+    if (imported > 0) parts.push(`Imported ${imported}`);
+    if (alreadyTracked > 0) parts.push(`already tracked ${alreadyTracked}`);
+    if (paidOnly > 0) parts.push(`paid only ${paidOnly}`);
+    if (notFound > 0) parts.push(`not found ${notFound}`);
+    if (failed > 0) parts.push(`failed ${failed}`);
+
+    return parts.length > 0 ? parts.join(", ") : null;
+  }, [numberImportResults]);
+
+  const failedCount = useMemo(
+    () => numberImportResults.filter((r) => r.outcome === "FAILED").length,
+    [numberImportResults]
+  );
 
   async function loadLinkStatus() {
     setIsLoadingAccount(true);
@@ -266,44 +297,85 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
     }
   }
 
-  async function handleImportByNumber() {
-    const num = parseInt(questionNumberInput, 10);
-    if (isNaN(num) || num <= 0) {
-      setImportNumberError("Please enter a valid positive question number.");
-      return;
+  async function executeImport(numbersToImport: number[], isRetry = false) {
+    if (!numbersToImport.length) return;
+
+    setIsImportingNumbers(true);
+    setImportNumberError(null);
+    isCancelledRef.current = false;
+
+    if (!isRetry) {
+      setNumberImportResults([]);
     }
 
-    setIsImportingNumber(true);
-    setImportNumberError(null);
-    setImportNumberSuccess(null);
+    const total = numbersToImport.length;
+    setImportProgress({ current: 0, total });
+
+    const chunkSize = 5;
+    const chunks: number[][] = [];
+    for (let i = 0; i < numbersToImport.length; i += chunkSize) {
+      chunks.push(numbersToImport.slice(i, i + chunkSize));
+    }
+
+    let processedCount = 0;
+    let anyImported = false;
 
     try {
-      const res = await fetch("/api/leetcode/import-number", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionNumber: num }),
-      });
+      for (const chunk of chunks) {
+        if (isCancelledRef.current) break;
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to import problem.");
-      }
+        const report = await importProblemNumbersChunkAction(chunk);
 
-      setImportNumberSuccess({
-        title: data.problem.title,
-        shortCode: data.problem.shortCode,
-        alreadyExisted: data.alreadyExisted,
-      });
+        setNumberImportResults((prev) => {
+          const map = new Map<number, ImportNumberItemResult>();
+          for (const item of prev) {
+            map.set(item.questionNumber, item);
+          }
+          for (const item of report.results) {
+            map.set(item.questionNumber, item);
+            if (item.outcome === "IMPORTED" || item.outcome === "ALREADY_TRACKED") {
+              anyImported = true;
+            }
+          }
+          return Array.from(map.values());
+        });
 
-      setQuestionNumberInput("");
-      if (onSyncComplete) {
-        onSyncComplete();
+        processedCount += chunk.length;
+        setImportProgress({
+          current: Math.min(processedCount, total),
+          total,
+        });
+
+        if (isCancelledRef.current) break;
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to import problem.";
+      const message = err instanceof Error ? err.message : "Failed to import problems.";
       setImportNumberError(message);
     } finally {
-      setIsImportingNumber(false);
+      setIsImportingNumbers(false);
+      setImportProgress(null);
+      if (anyImported) {
+        onSyncComplete?.();
+        router.refresh();
+      }
+    }
+  }
+
+  function handleImportSubmit() {
+    if (parsedNumbers.validNumbers.length === 0) return;
+    executeImport(parsedNumbers.validNumbers, false);
+  }
+
+  function handleCancelImport() {
+    isCancelledRef.current = true;
+  }
+
+  function handleRetryFailed() {
+    const failedNumbers = numberImportResults
+      .filter((r) => r.outcome === "FAILED")
+      .map((r) => r.questionNumber);
+    if (failedNumbers.length > 0) {
+      executeImport(failedNumbers, true);
     }
   }
 
@@ -697,43 +769,94 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
           <div className="space-y-4 py-2">
             <div className="space-y-1">
               <p className="text-xs font-semibold text-foreground">
-                Import any official LeetCode problem directly by its question number.
+                Import official LeetCode problems directly by question numbers.
               </p>
               <p className="text-xs text-secondary">
-                Fetches description, difficulty, topic tags, and creates the problem tracker entry.
+                Type one or more problem numbers separated by commas, spaces, or lines (e.g. 1, 15, 200).
               </p>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="question-num" className="text-xs font-semibold text-foreground">
-                Problem Number
+                Problem Numbers
               </label>
               <div className="flex gap-2">
                 <Input
                   id="question-num"
-                  type="number"
-                  min="1"
-                  placeholder="e.g. 1 (Two Sum), 200 (Number of Islands)"
+                  type="text"
+                  placeholder="e.g. 1, 15, 200"
                   value={questionNumberInput}
                   onChange={(e) => setQuestionNumberInput(e.target.value)}
-                  disabled={isImportingNumber}
-                  className="bg-tint/50 border border-border/60 rounded-lg h-9 text-xs focus:border-foreground/30"
+                  disabled={isImportingNumbers}
+                  className="bg-tint/50 border border-border/60 rounded-lg h-9 text-xs focus:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring"
                 />
-                <Button
-                  onClick={handleImportByNumber}
-                  disabled={isImportingNumber || !questionNumberInput.trim()}
-                  className="shrink-0 rounded-lg font-semibold text-xs shadow-sm h-9"
-                >
-                  {isImportingNumber ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Importing...
-                    </>
-                  ) : (
-                    "Import"
-                  )}
-                </Button>
+                {!isImportingNumbers ? (
+                  <Button
+                    type="button"
+                    onClick={handleImportSubmit}
+                    disabled={parsedNumbers.totalValid === 0}
+                    className="shrink-0 rounded-lg font-semibold text-xs shadow-sm h-9 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {parsedNumbers.totalValid > 0
+                      ? `Import ${parsedNumbers.totalValid} ${
+                          parsedNumbers.totalValid === 1 ? "problem" : "problems"
+                        }`
+                      : "Import problems"}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleCancelImport}
+                    className="shrink-0 rounded-lg font-semibold text-xs h-9 border-border/80 hover:bg-tint focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
+
+              {/* Live feedback under the input */}
+              <div
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary mt-1"
+                aria-live="polite"
+              >
+                {parsedNumbers.totalValid > 0 && (
+                  <span className="font-semibold text-foreground">
+                    {parsedNumbers.totalValid}{" "}
+                    {parsedNumbers.totalValid === 1 ? "problem" : "problems"}
+                  </span>
+                )}
+                {parsedNumbers.invalidTokens.length > 0 && (
+                  <span className="text-secondary/80">
+                    Ignored: {parsedNumbers.invalidTokens.join(", ")}
+                  </span>
+                )}
               </div>
             </div>
+
+            {/* Importing Progress Indicator */}
+            {isImportingNumbers && (
+              <div
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-tint/60 border border-border/70"
+                aria-live="polite"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin text-accent-orange motion-reduce:animate-none" />
+                  <span>
+                    Importing {importProgress?.current || 0} of {importProgress?.total || parsedNumbers.totalValid}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCancelImport}
+                  className="h-7 text-xs font-semibold rounded-md border-border/80 hover:bg-tint focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Cancel
+                </Button>
+              </div>
+            )}
 
             {importNumberError && (
               <div className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-3 text-xs font-semibold text-[#B42318]">
@@ -742,24 +865,112 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
               </div>
             )}
 
-            {importNumberSuccess && (
-              <div className="rounded-xl bg-[#D6EEC6]/50 border border-[#2D6A1E]/30 p-3.5 space-y-1.5 text-xs text-[#2D6A1E]">
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <CheckCircle2 className="h-4 w-4 text-[#2D6A1E]" />
-                  <span>
-                    {importNumberSuccess.alreadyExisted ? "Already Tracked" : "Successfully Imported"}
-                  </span>
+            {/* Results list */}
+            {numberImportResults.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-border/60">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  {summaryLine && (
+                    <p className="text-xs font-semibold text-foreground">
+                      {summaryLine}
+                    </p>
+                  )}
+                  {failedCount > 0 && !isImportingNumbers && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRetryFailed}
+                      className="h-7 text-xs font-semibold rounded-md border-border/80 hover:bg-tint focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <RefreshCw className="mr-1.5 h-3 w-3" /> Retry failed ({failedCount})
+                    </Button>
+                  )}
                 </div>
-                <p className="text-foreground">
-                  &ldquo;{importNumberSuccess.title}&rdquo; is now in your problem list.
-                </p>
-                <div className="pt-1">
-                  <a
-                    href={`/problems/${importNumberSuccess.shortCode}`}
-                    className="underline font-bold text-[#2D6A1E] hover:text-[#1E4D13]"
-                  >
-                    View Problem Details &rarr;
-                  </a>
+
+                <div className="max-h-60 overflow-y-auto rounded-xl border border-border/70 divide-y divide-border/50 bg-card">
+                  {numberImportResults.map((item) => (
+                    <div
+                      key={item.questionNumber}
+                      className="flex items-center justify-between p-2.5 text-xs gap-3 hover:bg-tint/40 transition-colors motion-reduce:transition-none"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="font-mono font-semibold tabular-nums text-foreground/80 shrink-0">
+                          #{item.questionNumber}
+                        </span>
+                        <span className="font-medium text-foreground truncate">
+                          {item.title ? (
+                            item.shortCode ? (
+                              <a
+                                href={`/problems/${item.shortCode}`}
+                                className="hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
+                              >
+                                {item.title}
+                              </a>
+                            ) : (
+                              item.title
+                            )
+                          ) : (
+                            `Problem #${item.questionNumber}`
+                          )}
+                        </span>
+                        {item.difficulty && (
+                          <Badge
+                            variant={
+                              item.difficulty === "EASY"
+                                ? "easy"
+                                : item.difficulty === "MEDIUM"
+                                ? "medium"
+                                : "hard"
+                            }
+                            className="text-[10px] uppercase font-bold shrink-0"
+                          >
+                            {item.difficulty}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 flex items-center gap-2">
+                        {item.outcome === "IMPORTED" && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#D6EEC6] text-[#2D6A1E] border border-[#2D6A1E]/30">
+                            Imported
+                          </span>
+                        )}
+                        {item.outcome === "ALREADY_TRACKED" && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tint text-foreground border border-border/70">
+                            Already tracked
+                          </span>
+                        )}
+                        {item.outcome === "NOT_FOUND" && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEEFC3] text-[#B54708] border border-[#B54708]/30">
+                            Not found
+                          </span>
+                        )}
+                        {item.outcome === "PAID_ONLY" && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEEFC3] text-[#B54708] border border-[#B54708]/30">
+                            Paid only
+                          </span>
+                        )}
+                        {item.outcome === "FAILED" && (
+                          <div className="flex flex-col items-end">
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFDDD8] text-[#B42318] border border-[#B42318]/30"
+                              title={item.reason || "Failed"}
+                            >
+                              Failed
+                            </span>
+                            {item.reason && (
+                              <span
+                                className="text-[10px] text-[#B42318] max-w-[140px] truncate"
+                                title={item.reason}
+                              >
+                                {item.reason}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

@@ -10,6 +10,7 @@ export interface LeetCodeProblem {
   topicTags: string[];
   content: string; // Plaintext or markdown statement
   codeSnippets?: Array<{ lang: string; langSlug: string; code: string }>;
+  paidOnly?: boolean;
 }
 
 export interface LeetCodeSubmission {
