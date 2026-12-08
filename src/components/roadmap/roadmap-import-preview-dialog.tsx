@@ -25,7 +25,7 @@ import {
   Plus,
   ArrowRight,
 } from "lucide-react";
-import type { RoadmapDraft, ResolvedDraft } from "@/lib/custom-roadmap/types";
+import type { MatchSource, RoadmapDraft, ResolvedDraft } from "@/lib/custom-roadmap/types";
 import type { RoadmapProposal } from "@/lib/recommendations/roadmap-proposals";
 import type { UserRoadmapData } from "@/lib/recommendations/roadmap";
 import type {
@@ -41,9 +41,11 @@ export interface PreviewItem {
   inputTitle: string;
   normalizedTitle: string;
   leetcodeQuestionId?: number;
+  slug?: string;
   resolvedTitle?: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
   status: "already-tracked" | "to-import" | "not-found" | "ambiguous" | "paid-only" | "duplicate";
+  matchSource?: MatchSource;
   selectedForImport: boolean;
   candidates?: CandidateProblem[];
   suggestions?: string[];
@@ -127,6 +129,7 @@ function getInitialItems(
             resolvedTitle: resolvedQ.matchedTitle || q.title,
             difficulty: resolvedQ.difficulty,
             status: isDup ? "duplicate" : "already-tracked",
+            matchSource: resolvedQ.matchSource,
             selectedForImport: false,
           });
         } else {
@@ -257,6 +260,7 @@ function RoadmapImportPreviewModalContent({
               return {
                 ...item,
                 leetcodeQuestionId: qNum,
+                slug: resolution.problem.slug,
                 resolvedTitle: resolution.problem.title,
                 difficulty: resolution.problem.difficulty,
                 status: isDup ? "duplicate" : "to-import",
@@ -269,6 +273,7 @@ function RoadmapImportPreviewModalContent({
               return {
                 ...item,
                 leetcodeQuestionId: resolution.problem?.questionNumber,
+                slug: resolution.problem?.slug,
                 resolvedTitle: resolution.problem?.title,
                 difficulty: resolution.problem?.difficulty || "MEDIUM",
                 status: "paid-only",
@@ -317,6 +322,7 @@ function RoadmapImportPreviewModalContent({
         return {
           ...it,
           leetcodeQuestionId: candidate.questionNumber,
+          slug: candidate.slug,
           resolvedTitle: candidate.title,
           difficulty: candidate.difficulty,
           status: "to-import",
@@ -416,10 +422,13 @@ function RoadmapImportPreviewModalContent({
         failed: [],
       };
 
-      // 1. Chunked catalog import (10 per chunk)
       if (numbersToImport.length > 0) {
         setStep("importing");
         setImportingProgress({ current: 0, total: numbersToImport.length });
+      }
+
+      // Generated roadmaps import their selections when confirmed.
+      if (!isGenerated && numbersToImport.length > 0) {
         const chunkSize = 10;
 
         for (let i = 0; i < numbersToImport.length; i += chunkSize) {
@@ -484,19 +493,15 @@ function RoadmapImportPreviewModalContent({
           }
 
           setCompletedRoadmap(json.roadmap);
+          setReport(json.importReport ?? null);
           if (numbersToImport.length === 0) {
             onCompleted(json.roadmap);
           } else {
             setStep("result");
           }
         } else if (customDraft) {
-          // Build updated custom draft mapping resolved titles
-          const titleMap = new Map<string, string>();
-          for (const it of items) {
-            if (it.resolvedTitle) {
-              titleMap.set(it.id, it.resolvedTitle);
-            }
-          }
+          const matches = new Map(items.map((item) => [item.id, item]));
+          const difficultyTags = { EASY: "Easy", MEDIUM: "Medium", HARD: "Hard" } as const;
 
           const updatedDraft: RoadmapDraft = {
             title: customDraft.title,
@@ -506,8 +511,15 @@ function RoadmapImportPreviewModalContent({
                 ...d,
                 questions: d.questions.map((q, qIdx) => {
                   const key = `w${w.weekNumber}-d${d.dayNumber}-q${qIdx}`;
-                  const resolved = titleMap.get(key);
-                  return resolved ? { ...q, title: resolved } : q;
+                  const match = matches.get(key);
+                  if (!match?.resolvedTitle) return q;
+                  return {
+                    ...q,
+                    title: match.resolvedTitle,
+                    leetcodeId: match.leetcodeQuestionId ?? q.leetcodeId,
+                    slug: match.slug ?? q.slug,
+                    difficultyTag: match.leetcodeQuestionId ? difficultyTags[match.difficulty] : q.difficultyTag,
+                  };
                 }),
               })),
             })),
@@ -558,7 +570,7 @@ function RoadmapImportPreviewModalContent({
             {step === "checking"
               ? "Checking problems with LeetCode..."
               : step === "importing"
-              ? "Importing canonical problems to catalog..."
+              ? "Importing LeetCode problems..."
               : step === "result"
               ? "Roadmap Ready!"
               : "Roadmap Import Preview"}
@@ -567,8 +579,8 @@ function RoadmapImportPreviewModalContent({
             {step === "checking"
               ? "Resolving unresolved titles against LeetCode in chunks of 25."
               : step === "importing"
-              ? "Ingesting selected problems into the global catalog pool in batches of 10."
-              : "Review problem match status and select problems to import into the catalog before building your roadmap."}
+              ? "Adding the selected problems to your Problems list."
+              : "Review the matches and choose which questions to import from LeetCode."}
           </DialogDescription>
         </DialogHeader>
 
@@ -607,10 +619,11 @@ function RoadmapImportPreviewModalContent({
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-foreground">
-                  Importing problems into catalog pool ({importingProgress.current}/{importingProgress.total})
+                  Importing problems
+                  {!isGenerated && ` (${importingProgress.current}/${importingProgress.total})`}
                 </p>
                 <p className="text-xs text-secondary max-w-sm">
-                  Fetching full canonical metadata and upserting into the global catalog pool.
+                  Adding LeetCode problem details to your tracker.
                 </p>
               </div>
               <div className="w-full max-w-md bg-tint rounded-full h-2 overflow-hidden border border-border/60">
@@ -637,7 +650,7 @@ function RoadmapImportPreviewModalContent({
                   <span>Roadmap successfully created!</span>
                 </div>
                 <p className="text-xs text-secondary">
-                  Problems have been imported to the catalog and linked to your weekly schedule.
+                  Your roadmap is ready, and its questions are linked to your Problems list.
                 </p>
                 <div className="grid grid-cols-3 gap-3 pt-2 text-center text-xs">
                   <div className="rounded-lg bg-card p-3 border border-border/60 shadow-xs">
@@ -650,7 +663,7 @@ function RoadmapImportPreviewModalContent({
                     <span className="block text-lg font-bold text-foreground font-mono tabular-nums">
                       {report.alreadyExisted.length}
                     </span>
-                    <span className="text-secondary text-[11px] font-medium">Already in Catalog</span>
+                    <span className="text-secondary text-[11px] font-medium">Already in Problems</span>
                   </div>
                   <div className="rounded-lg bg-card p-3 border border-border/60 shadow-xs">
                     <span className="block text-lg font-bold text-rose-500 font-mono tabular-nums">
@@ -716,7 +729,7 @@ function RoadmapImportPreviewModalContent({
                       {summary.alreadyTracked}
                     </div>
                     <div className="text-[11px] text-secondary font-medium mt-0.5">
-                      Already Tracked
+                      Matched
                     </div>
                   </div>
 
@@ -810,7 +823,7 @@ function RoadmapImportPreviewModalContent({
                                         className="gap-1 text-[11px] font-semibold bg-tint/80 text-foreground border border-border/70"
                                       >
                                         <Check className="h-3 w-3 text-emerald-600" />
-                                        Already tracked
+                                        {item.matchSource === "catalog" ? "Catalog match" : "Already in Problems"}
                                       </Badge>
                                     )}
 
@@ -946,16 +959,18 @@ function RoadmapImportPreviewModalContent({
               </Button>
 
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleConfirmImportAndCreate(false)}
-                  disabled={step === "checking" || step === "importing"}
-                  className="rounded-xl font-semibold text-xs h-9 border-border/70"
-                >
-                  Create without them
-                </Button>
+                {summary.selectedToImportCount > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleConfirmImportAndCreate(false)}
+                    disabled={step === "checking" || step === "importing"}
+                    className="rounded-xl font-semibold text-xs h-9 border-border/70"
+                  >
+                    Create without LeetCode import
+                  </Button>
+                )}
 
                 <Button
                   type="button"

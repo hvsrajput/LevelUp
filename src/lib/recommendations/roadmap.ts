@@ -21,7 +21,9 @@ import {
 } from "@/lib/date";
 import { computeStreak, type StreakResult } from "@/lib/streak";
 import type { RoadmapDraft } from "@/lib/custom-roadmap/types";
-import { titleToSlug } from "@/lib/custom-roadmap/parser";
+import { normalizeTitle } from "@/lib/custom-roadmap/parser";
+import { getProblemLeetCodeUrl } from "@/lib/leetcode/url";
+import { ensureRoadmapProblems, loadRoadmapProblems } from "./roadmap-problems";
 import {
   generateProposalForShortfalls,
   type ShortfallSlot,
@@ -58,7 +60,6 @@ export interface RoadmapItemDetail {
   weekNumber: number;
   dayNumber: number;
   dayIndex: number | null;
-  kind?: "DAILY" | "WEEKLY_CHALLENGE";
   scheduledDate: string | null;
   topicName: string;
   concept: string;
@@ -75,7 +76,6 @@ export interface RoadmapWeekDetail {
   difficultyLabel: "Foundations" | "Core" | "Advanced" | "Mastery";
   phase?: "Foundations" | "Core" | "Advanced" | null;
   items: RoadmapItemDetail[]; // Daily items
-  challengeItem?: RoadmapItemDetail | null; // Weekly challenge card
   totalDays: number;
   completedDays: number;
   percentage: number;
@@ -666,7 +666,6 @@ export function scheduleRoadmapProblems(options: {
   // Global tracker for strictly unique problems in this roadmap
   const usedProblemTitles = new Set<string>();
   const limitedTopics = new Set<string>();
-  const planNotes: string[] = [];
   const shortfalls: ShortfallSlot[] = [];
 
   const scheduledItems: SyllabusItemDef[] = [];
@@ -749,59 +748,6 @@ export function scheduleRoadmapProblems(options: {
       (a, b) => DIFFICULTY_SCORE[a.difficulty] - DIFFICULTY_SCORE[b.difficulty]
     );
 
-    const maxDailyDiffScore =
-      weekProblems.length > 0
-        ? Math.max(...weekProblems.map((p) => DIFFICULTY_SCORE[p.difficulty]))
-        : 1;
-
-    // Pick 8th problem: Question of the week (Weekly Challenge)
-    // - From pool, hardest available for week's focus topics
-    // - Hard preferred; difficulty >= week's hardest daily problem
-    // - Free; not solved by user; not already in roadmap
-    // - Ties: lower acceptance rate if known, otherwise deterministic choice
-    type ExtendedCandidate = CatalogProblemItem & {
-      isPaidOnly?: boolean;
-      paidOnly?: boolean;
-      acceptanceRate?: number;
-    };
-
-    const challengePool = (basePool as ExtendedCandidate[]).filter((p) => {
-      const lower = p.title.toLowerCase().trim();
-      if (solvedSet.has(lower)) return false;
-      if (usedProblemTitles.has(lower)) return false;
-      if (p.isPaidOnly || p.paidOnly) return false;
-      const diffScore = DIFFICULTY_SCORE[p.difficulty] || 2;
-      return diffScore >= maxDailyDiffScore;
-    });
-
-    challengePool.sort((a, b) => {
-      const diffDiff = DIFFICULTY_SCORE[b.difficulty] - DIFFICULTY_SCORE[a.difficulty];
-      if (diffDiff !== 0) return diffDiff;
-
-      const relDiff =
-        scoreProblemRelevance(b, week.focusTopics) -
-        scoreProblemRelevance(a, week.focusTopics);
-      if (relDiff !== 0) return relDiff;
-
-      const accA = typeof a.acceptanceRate === "number" ? a.acceptanceRate : 1.0;
-      const accB = typeof b.acceptanceRate === "number" ? b.acceptanceRate : 1.0;
-      if (accA !== accB) return accA - accB;
-
-      return a.title.localeCompare(b.title);
-    });
-
-    let weeklyChallengeProblem: CatalogProblemItem | null = null;
-    if (challengePool.length > 0) {
-      weeklyChallengeProblem = challengePool[0];
-      usedProblemTitles.add(weeklyChallengeProblem.title.toLowerCase().trim());
-    } else if (weekProblems.length > 0) {
-      // Promotion fallback: promote hardest scheduled problem into challenge slot
-      weeklyChallengeProblem = weekProblems.pop()!;
-      planNotes.push(
-        `Promoted "${weeklyChallengeProblem.title}" to weekly challenge for Week ${week.weekNumber}`
-      );
-    }
-
     // Distribute into 7 days (Day 1 to Day 7)
     for (let day = 1; day <= 7; day++) {
       const prob = weekProblems[day - 1];
@@ -826,18 +772,6 @@ export function scheduleRoadmapProblems(options: {
       });
     }
 
-    // Add Weekly Challenge item (dayIndex: null, order 8)
-    if (weeklyChallengeProblem) {
-      scheduledItems.push({
-        weekNumber: week.weekNumber,
-        dayNumber: 8,
-        dayIndex: null,
-        kind: "WEEKLY_CHALLENGE",
-        topicName: `Question of the Week: ${weeklyChallengeProblem.topicTags[0] || week.focusTopics[0]}`,
-        concept: "Hardest problem for this week's topic",
-        problemTitles: [weeklyChallengeProblem.title],
-      });
-    }
   }
 
   // Cross-week difficulty monotonicity verification and repair
@@ -883,9 +817,6 @@ export function scheduleRoadmapProblems(options: {
   if (limitedTopics.size > 0) {
     notes.push(`Catalog had limited problems for: ${Array.from(limitedTopics).join(", ")}`);
   }
-  if (planNotes.length > 0) {
-    notes.push(...planNotes);
-  }
   const limitedTopicsNote = notes.length > 0 ? notes.join("; ") : null;
 
   return {
@@ -914,7 +845,7 @@ export function buildSyllabus(
     solvedProblemTitles: [],
     level,
   });
-  return scheduled.items.filter((i) => i.dayIndex != null);
+  return scheduled.items;
 }
 
 // -----------------------------------------------------------------------------
@@ -944,89 +875,48 @@ export async function persistActiveRoadmap(options: {
     startDate,
   } = options;
 
-  // 1. Deactivate previous active roadmaps
-  if (prisma.roadmap?.updateMany) {
-    await prisma.roadmap.updateMany({
-      where: {
-        userId,
-        isActive: true,
-        ...(roadmapId ? { NOT: { id: roadmapId } } : {}),
-      },
-      data: { isActive: false },
-    });
-  } else if (prisma.roadmap?.deleteMany && !roadmapId) {
-    await prisma.roadmap.deleteMany({
-      where: { userId },
-    });
-  }
-
-  let finalRoadmapId = roadmapId;
-
-  if (roadmapId) {
-    await prisma.roadmap.update({
-      where: { id: roadmapId },
-      data: {
-        title,
-        goal,
-        level,
-        timeline,
-        limitedTopicsNote,
-        isActive: true,
-        customDraft: Prisma.DbNull,
-      },
-    });
-  } else {
-    const created = await prisma.roadmap.create({
-      data: {
-        userId,
-        title,
-        goal,
-        level,
-        timeline,
-        limitedTopicsNote,
-        source: "GENERATED",
-        isActive: true,
-      },
-    });
-    finalRoadmapId = created.id;
-  }
+  const dailySyllabus = syllabus.filter((item) => item.kind !== "WEEKLY_CHALLENGE");
+  const linked = await ensureRoadmapProblems(
+    userId,
+    dailySyllabus.flatMap((item) => item.problemTitles.map((title) => ({ title })))
+  );
 
   // 2. Bulk insert roadmap items via createMany for minimal latency
-  const itemsToInsert = syllabus.map((item) => {
-    let scheduledDate: string | null = null;
-    if (item.dayIndex != null) {
-      const dayOffset = (item.weekNumber - 1) * 7 + (item.dayIndex - 1);
-      scheduledDate = addDays(startDate, dayOffset);
-    }
-
-    const kind =
-      item.kind ||
-      (item.dayIndex == null
-        ? ("WEEKLY_CHALLENGE" as const)
-        : ("DAILY" as const));
-
+  let offset = 0;
+  const itemsToInsert = dailySyllabus.map((item) => {
+    const dayIndex = item.dayIndex ?? item.dayNumber;
     return {
-      roadmapId: finalRoadmapId!,
       weekNumber: item.weekNumber,
-      dayNumber: item.dayNumber || (item.dayIndex ?? 8),
-      dayIndex: item.dayIndex,
-      kind,
-      scheduledDate,
+      dayNumber: item.dayNumber || dayIndex,
+      dayIndex,
+      kind: "DAILY" as const,
+      scheduledDate: scheduledRoadmapDate(startDate, item.weekNumber, dayIndex),
       topicName: item.topicName,
       concept: item.concept,
-      problemIds: item.problemTitles,
-      order: item.dayIndex != null ? item.dayIndex : 8,
+      problemIds: item.problemTitles.map((title) => linked[offset++]?.id ?? title),
+      order: dayIndex,
       isCompleted: false,
     };
   });
 
-  if (prisma.roadmapItem?.createMany) {
-    await prisma.roadmapItem.createMany({
-      data: itemsToInsert,
+  return prisma.$transaction(async (tx) => {
+    await tx.roadmap.updateMany({
+      where: { userId, isActive: true, ...(roadmapId ? { NOT: { id: roadmapId } } : {}) },
+      data: { isActive: false },
     });
-  }
 
-  return finalRoadmapId!;
+    const settings = { title, goal, level, timeline, limitedTopicsNote, isActive: true };
+    const active = roadmapId
+      ? await tx.roadmap.update({
+          where: { id: roadmapId, userId, isActive: false, customDraft: { not: Prisma.DbNull } },
+          data: { ...settings, customDraft: Prisma.DbNull },
+        })
+      : await tx.roadmap.create({ data: { ...settings, userId, source: "GENERATED" } });
+    await tx.roadmapItem.createMany({
+      data: itemsToInsert.map((item) => ({ ...item, roadmapId: active.id })),
+    });
+    return active.id;
+  });
 }
 
 export type GenerateRoadmapResult =
@@ -1179,15 +1069,25 @@ export async function generateAndPersistRoadmap(
  * Get active roadmap with computed day completion, streaks, overdue handling,
  * and level progression.
  */
+export async function getRoadmapToday(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+  return getTodayInTimezone(sanitizeTimezone(user?.timezone));
+}
+
+function scheduledRoadmapDate(startDate: string, weekNumber: number, dayNumber: number) {
+  return addDays(startDate, (weekNumber - 1) * 7 + dayNumber - 1);
+}
+
+function isDailyRoadmapItem(item: { kind?: string; dayIndex?: number | null; dayNumber: number }) {
+  return item.kind !== "WEEKLY_CHALLENGE" && !(item.dayIndex == null && item.dayNumber === 8);
+}
+
+function getRoadmapProblemRefs(value: Prisma.JsonValue | undefined): string[] {
+  return Array.isArray(value) ? value.filter((ref): ref is string => typeof ref === "string") : [];
+}
+
 export async function getUserRoadmapWithProgress(userId: string): Promise<UserRoadmapData | null> {
-  const user = prisma.user?.findUnique
-    ? await prisma.user.findUnique({
-        where: { id: userId },
-        select: { timezone: true },
-      })
-    : null;
-  const timezone = sanitizeTimezone(user?.timezone || DEFAULT_TIMEZONE);
-  const today = getTodayInTimezone(timezone);
+  const today = await getRoadmapToday(userId);
 
   const roadmap = await prisma.roadmap.findFirst({
     where: { userId, isActive: true },
@@ -1201,157 +1101,107 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
 
   if (!roadmap) return null;
 
-  // 1. Fetch user's solved problems to evaluate day completion via the single code path
-  const rawSolved = prisma.problem?.findMany
-    ? await prisma.problem.findMany({
-        where: {
-          userId,
-          status: "SOLVED",
-        },
-        select: {
-          id: true,
-          title: true,
-          solvedDay: true,
-          difficulty: true,
-          titleSlug: true,
-          leetcodeQuestionId: true,
-        },
-      })
-    : [];
-  const solvedProblems = Array.isArray(rawSolved) ? rawSolved : [];
-
-  const solvedMap = new Map<string, { id: string; difficulty: string; url: string | null }>();
-  const distinctUserSolveDays: string[] = [];
-  for (const p of solvedProblems) {
-    const url = p.titleSlug
-      ? `https://leetcode.com/problems/${p.titleSlug}/`
-      : p.leetcodeQuestionId
-      ? `https://leetcode.com/problems/${titleToSlug(p.title)}/`
-      : null;
-    solvedMap.set(p.title.toLowerCase().trim(), { id: p.id, difficulty: p.difficulty, url });
-    if (p.solvedDay) {
-      distinctUserSolveDays.push(p.solvedDay);
+  const roadmapNotes = roadmap.limitedTopicsNote?.split("; ") ?? [];
+  const tracked = await loadRoadmapProblems(userId) ?? [];
+  const distinctUserSolveDays = tracked.flatMap((problem) =>
+    problem.status === "SOLVED" && problem.solvedDay ? [problem.solvedDay] : []
+  );
+  const dailyItems = roadmap.items.filter(isDailyRoadmapItem);
+  const customDraft = roadmap.source === "CUSTOM" &&
+    (roadmap.customDraft as unknown as RoadmapDraft | null);
+  const customDays = new Map(
+    (customDraft ? customDraft.weeks : []).flatMap((week) =>
+      week.days.map((day) => [`${week.weekNumber}:${day.dayNumber}`, day] as const)
+    )
+  );
+  const referencesByDay = dailyItems.map((item) => {
+    let refs = getRoadmapProblemRefs(item.problemIds);
+    if (refs.length === 0 && item.dayIndex === 7 && roadmap.source === "GENERATED") {
+      // Older generated roadmaps sometimes moved their last exercise to the challenge.
+      const challenge = roadmap.items.find((candidate) =>
+        candidate.weekNumber === item.weekNumber && !isDailyRoadmapItem(candidate)
+      );
+      const title = getRoadmapProblemRefs(challenge?.problemIds)[0];
+      const promotion = `Promoted "${title}" to weekly challenge for Week ${item.weekNumber}`;
+      if (title && roadmapNotes.includes(promotion)) refs = [title];
     }
-  }
-
-  // 2. Process roadmap items
-  const dbCatalogProblems = prisma.catalogProblem?.findMany
-    ? await prisma.catalogProblem.findMany({
-        select: { title: true, difficulty: true, slug: true, leetcodeQuestionId: true },
-      })
-    : [];
-  if (Array.isArray(dbCatalogProblems)) {
-    for (const p of dbCatalogProblems) {
-      catalogMap.set(p.title.toLowerCase().trim(), {
-        difficulty: p.difficulty as "EASY" | "MEDIUM" | "HARD",
-        url: p.slug
-          ? `https://leetcode.com/problems/${p.slug}/`
-          : getLeetCodeProblemUrl(p.title),
-      });
-    }
-  }
-
-  const completedRoadmapDays: string[] = [];
-  const itemsToUpdateCompleted: string[] = [];
-  const itemsToUpdateIncomplete: string[] = [];
-
-  const processedItems: RoadmapItemDetail[] = roadmap.items.map((item) => {
-    const problemTitles = Array.isArray(item.problemIds)
-      ? (item.problemIds as string[])
-      : [];
-
-    const problems: RoadmapProblemStatus[] = problemTitles.map((title) => {
-      const lower = title.toLowerCase().trim();
-      const userSolved = solvedMap.get(lower);
-      const isSolved = Boolean(userSolved);
-      const catHit = catalogMap.get(lower);
-
-      let difficulty: "EASY" | "MEDIUM" | "HARD" = "MEDIUM";
-      let url: string | null = null;
-
-      if (catHit) {
-        difficulty = catHit.difficulty;
-        url = catHit.url;
-      } else if (userSolved) {
-        difficulty = (userSolved.difficulty as "EASY" | "MEDIUM" | "HARD") || "MEDIUM";
-        url = userSolved.url;
-      } else {
-        difficulty = "MEDIUM";
-        url = null;
-      }
-
-      return {
-        title,
-        difficulty,
-        isSolved,
-        url,
-        userProblemId: userSolved?.id,
-      };
-    });
-
-    const isDayCompleted =
-      problems.length > 0 && problems.every((p) => p.isSolved);
-
-    if (isDayCompleted !== item.isCompleted) {
-      if (isDayCompleted) {
-        itemsToUpdateCompleted.push(item.id);
-      } else {
-        itemsToUpdateIncomplete.push(item.id);
-      }
-    }
-
-    if (isDayCompleted && item.scheduledDate) {
-      completedRoadmapDays.push(item.scheduledDate);
-    }
-
-    const isOverdue = Boolean(
-      item.scheduledDate &&
-      item.scheduledDate < today &&
-      !isDayCompleted
+    const customDay = customDays.get(`${item.weekNumber}:${item.dayNumber}`);
+    return refs.map((title) =>
+      customDay?.questions.find((question) => normalizeTitle(question.title) === normalizeTitle(title)) ??
+      { title }
     );
+  });
+  const linked = await ensureRoadmapProblems(userId, referencesByDay.flat(), tracked);
+  let offset = 0;
+  const bookedDates = new Set(dailyItems.flatMap((item) => item.scheduledDate ? [item.scheduledDate] : []));
+  let nextOpenDate = today;
+  const completedRoadmapDays: string[] = [];
+  const repairs: Prisma.PrismaPromise<unknown>[] = [];
 
-    const isChallenge =
-      (item as { kind?: string }).kind === "WEEKLY_CHALLENGE" ||
-      (item.dayIndex == null && item.order === 8);
+  const processedItems: RoadmapItemDetail[] = dailyItems.map((item, index) => {
+    const references = referencesByDay[index];
+    const problemIds: string[] = [];
+    const problems: RoadmapProblemStatus[] = [];
+    for (const reference of references) {
+      const problem = linked[offset++];
+      const id = problem?.id ?? reference.title;
+      if (problemIds.includes(id)) continue;
+      problemIds.push(id);
+      if (problem) {
+        problems.push({
+          title: problem.title,
+          difficulty: problem.difficulty,
+          isSolved: problem.status === "SOLVED",
+          url: getProblemLeetCodeUrl(problem),
+          userProblemId: problem.id,
+        });
+      }
+    }
 
-    const kind: "DAILY" | "WEEKLY_CHALLENGE" = isChallenge
-      ? "WEEKLY_CHALLENGE"
-      : "DAILY";
+    const isCompleted = problemIds.length > 0 &&
+      problems.length === problemIds.length && problems.every((problem) => problem.isSolved);
+    let scheduledDate = item.scheduledDate;
+    if (!scheduledDate && !isCompleted && problems.length > 0) {
+      while (bookedDates.has(nextOpenDate)) nextOpenDate = addDays(nextOpenDate, 1);
+      scheduledDate = nextOpenDate;
+      bookedDates.add(scheduledDate);
+    }
+
+    if (isCompleted && scheduledDate) completedRoadmapDays.push(scheduledDate);
+
+    const originalRefs = getRoadmapProblemRefs(item.problemIds);
+    if (scheduledDate !== item.scheduledDate || isCompleted !== item.isCompleted ||
+        problemIds.length !== originalRefs.length || problemIds.some((id, i) => id !== originalRefs[i])) {
+      repairs.push(prisma.roadmapItem.updateMany({
+        where: {
+          id: item.id,
+          ...(scheduledDate !== item.scheduledDate ? { scheduledDate: null } : {}),
+        },
+        data: {
+          ...(scheduledDate !== item.scheduledDate ? { scheduledDate } : {}),
+          problemIds,
+          isCompleted,
+        },
+      }));
+    }
 
     return {
       id: item.id,
       weekNumber: item.weekNumber,
       dayNumber: item.dayNumber,
       dayIndex: item.dayIndex ?? null,
-      kind,
-      scheduledDate: item.scheduledDate,
+      scheduledDate,
       topicName: item.topicName,
       concept: item.concept,
-      problemIds: problemTitles,
-      isCompleted: isDayCompleted,
-      isOverdue,
+      problemIds,
+      isCompleted,
+      isOverdue: Boolean(scheduledDate && scheduledDate < today && !isCompleted && problems.length),
       order: item.order,
       problems,
     };
   });
 
-  // Sync isCompleted flags asynchronously if any mismatch is detected
-  if (itemsToUpdateCompleted.length > 0 && prisma.roadmapItem?.updateMany) {
-    await prisma.roadmapItem
-      .updateMany({
-        where: { id: { in: itemsToUpdateCompleted } },
-        data: { isCompleted: true },
-      })
-      .catch(() => {});
-  }
-  if (itemsToUpdateIncomplete.length > 0 && prisma.roadmapItem?.updateMany) {
-    await prisma.roadmapItem
-      .updateMany({
-        where: { id: { in: itemsToUpdateIncomplete } },
-        data: { isCompleted: false },
-      })
-      .catch(() => {});
-  }
+  if (repairs.length > 0) await prisma.$transaction(repairs);
 
   // 3. Compute streaks
   const overallStreak = computeStreak(distinctUserSolveDays, today);
@@ -1372,19 +1222,14 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
   let currentWeekNumber = 1;
   let foundIncompleteWeek = false;
 
+  const isWeekDone = (items: RoadmapItemDetail[]) =>
+    items.every((item) => item.isCompleted || item.problemIds.length === 0);
   const weeks: RoadmapWeekDetail[] = sortedWeeks.map(([weekNumber, weekItems], index) => {
-    const dailyItems = weekItems.filter((i) => i.kind !== "WEEKLY_CHALLENGE");
-    const challengeItem =
-      weekItems.find((i) => i.kind === "WEEKLY_CHALLENGE") || null;
-
-    const totalDays = dailyItems.length > 0 ? dailyItems.length : 7;
-    const completedDays = dailyItems.filter((i) => i.isCompleted).length;
+    const totalDays = weekItems.length;
+    const completedDays = weekItems.filter((i) => i.isCompleted).length;
     const percentage = totalDays > 0 ? Math.round((completedDays / totalDays) * 100) : 0;
 
-    // Week is cleared when all 7 days are completed AND the challenge is solved
-    const daysCompleted = completedDays >= totalDays;
-    const challengeCompleted = challengeItem ? challengeItem.isCompleted : true;
-    const isWeekCompleted = daysCompleted && challengeCompleted;
+    const isWeekCompleted = isWeekDone(weekItems);
 
     if (!isWeekCompleted && !foundIncompleteWeek) {
       currentWeekNumber = weekNumber;
@@ -1398,7 +1243,7 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
     let difficultyLabel: "Foundations" | "Core" | "Advanced" | "Mastery" = "Foundations";
 
     if (roadmap.source !== "CUSTOM") {
-      const allDifficulties = dailyItems.flatMap((i) =>
+      const allDifficulties = weekItems.flatMap((i) =>
         i.problems.map((p) => p.difficulty)
       );
       const easyCount = allDifficulties.filter((d) => d === "EASY").length;
@@ -1418,15 +1263,14 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
     }
 
     const isUnlocked =
-      index === 0 || sortedWeeks[index - 1][1].every((i) => i.isCompleted);
+      index === 0 || isWeekDone(sortedWeeks[index - 1][1]);
 
     return {
       weekNumber,
-      levelTitle: `Level ${weekNumber}: ${dailyItems[0]?.topicName || "Topic Overview"}`,
+      levelTitle: `Level ${weekNumber}: ${weekItems[0]?.topicName || "Topic Overview"}`,
       difficultyLabel,
       phase,
-      items: dailyItems,
-      challengeItem,
+      items: weekItems,
       totalDays,
       completedDays,
       percentage,
@@ -1435,15 +1279,11 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
     };
   });
 
-  const todayItems = processedItems.filter((i) => i.scheduledDate === today);
+  const todayItems = processedItems.filter((i) => i.scheduledDate === today && i.problems.length > 0);
   const overdueItems = processedItems.filter((i) => i.isOverdue);
 
-  // Overall progress excludes challenge items
-  const dailyProcessedItems = processedItems.filter(
-    (i) => i.kind !== "WEEKLY_CHALLENGE"
-  );
-  const totalDays = dailyProcessedItems.length;
-  const completedDays = dailyProcessedItems.filter((i) => i.isCompleted).length;
+  const totalDays = processedItems.length;
+  const completedDays = processedItems.filter((i) => i.isCompleted).length;
   const progressPercentage = totalDays > 0 ? Math.round((completedDays / totalDays) * 100) : 0;
 
   return {
@@ -1455,7 +1295,7 @@ export async function getUserRoadmapWithProgress(userId: string): Promise<UserRo
       timeline: roadmap.timeline,
       source: roadmap.source || "GENERATED",
       customDraft: (roadmap.customDraft as unknown as RoadmapDraft) ?? null,
-      limitedTopicsNote: roadmap.limitedTopicsNote ?? null,
+      limitedTopicsNote: roadmapNotes.filter((note) => !note.includes(" to weekly challenge for Week ")).join("; ") || null,
       createdAt: roadmap.createdAt,
       updatedAt: roadmap.updatedAt,
     },
@@ -1504,7 +1344,9 @@ export async function rescheduleRemainingRoadmapItems(
     throw new Error("Roadmap not found or access denied");
   }
 
-  const unfinishedItems = roadmap.items.filter((i) => !i.isCompleted);
+  const unfinishedItems = roadmap.items.filter((item) =>
+    isDailyRoadmapItem(item) && !item.isCompleted && getRoadmapProblemRefs(item.problemIds).length > 0
+  );
   if (unfinishedItems.length === 0) {
     return getUserRoadmapWithProgress(userId);
   }
@@ -1530,75 +1372,56 @@ export async function saveCustomRoadmap(options: {
   userId: string;
   draft: RoadmapDraft;
 }): Promise<UserRoadmapData | null> {
-  const { userId, draft } = options;
+  const { userId } = options;
+  const draft: RoadmapDraft = {
+    title: options.draft.title,
+    weeks: options.draft.weeks.map(({ weekNumber, title, days }) => ({ weekNumber, title, days })),
+  };
+  const startDate = await getRoadmapToday(userId);
+  const linked = await ensureRoadmapProblems(
+    userId,
+    draft.weeks.flatMap((week) => week.days.flatMap((day) => day.questions))
+  );
 
-  // 1. Deactivate previous active roadmap (do not delete)
-  if (prisma.roadmap?.updateMany) {
-    await prisma.roadmap.updateMany({
+  let offset = 0;
+  const itemsToCreate = draft.weeks.flatMap((week) =>
+    week.days.map((day) => ({
+      weekNumber: week.weekNumber,
+      dayNumber: day.dayNumber,
+      dayIndex: day.dayNumber,
+      kind: "DAILY" as const,
+      scheduledDate: scheduledRoadmapDate(startDate, week.weekNumber, day.dayNumber),
+      topicName: week.title || `Week ${week.weekNumber}`,
+      concept: day.title || `Day ${day.dayNumber}`,
+      problemIds: day.questions.map((question) => linked[offset++]?.id ?? question.title),
+      isCompleted: false,
+      order: day.dayNumber,
+    }))
+  );
+
+  await prisma.$transaction(async (tx) => {
+    await tx.roadmap.updateMany({
       where: { userId, isActive: true },
       data: { isActive: false },
     });
-  }
 
-  // 2. Create roadmap header
-  const timeline = `${draft.weeks.length} week${draft.weeks.length > 1 ? "s" : ""}`;
-  const created = await prisma.roadmap.create({
-    data: {
-      userId,
-      title: draft.title || "Custom Roadmap",
-      goal: "Custom DSA Curriculum",
-      level: "custom",
-      timeline,
-      source: "CUSTOM",
-      isActive: true,
-      customDraft: draft as unknown as import("@prisma/client").Prisma.InputJsonValue,
-    },
-  });
-
-  // 3. Prepare items
-  const itemsToCreate = [];
-  let globalOrder = 0;
-
-  for (const week of draft.weeks) {
-    for (const day of week.days) {
-      globalOrder++;
-      const problemTitles = day.questions.map((q) => q.title);
-      itemsToCreate.push({
-        roadmapId: created.id,
-        weekNumber: week.weekNumber,
-        dayNumber: day.dayNumber,
-        dayIndex: day.dayNumber,
-        kind: "DAILY" as const,
-        topicName: week.title || `Week ${week.weekNumber}`,
-        concept: day.title || `Day ${day.dayNumber}`,
-        problemIds: problemTitles,
-        isCompleted: false,
-        order: globalOrder,
-      });
-    }
-
-    if (week.challenge) {
-      globalOrder++;
-      itemsToCreate.push({
-        roadmapId: created.id,
-        weekNumber: week.weekNumber,
-        dayNumber: 8,
-        dayIndex: null,
-        kind: "WEEKLY_CHALLENGE" as const,
-        topicName: week.title || `Week ${week.weekNumber}`,
-        concept: "Question of the week",
-        problemIds: [week.challenge.title],
-        isCompleted: false,
-        order: globalOrder,
-      });
-    }
-  }
-
-  if (prisma.roadmapItem?.createMany) {
-    await prisma.roadmapItem.createMany({
-      data: itemsToCreate,
+    const timeline = `${draft.weeks.length} week${draft.weeks.length > 1 ? "s" : ""}`;
+    const created = await tx.roadmap.create({
+      data: {
+        userId,
+        title: draft.title || "Custom Roadmap",
+        goal: "Custom DSA Curriculum",
+        level: "custom",
+        timeline,
+        source: "CUSTOM",
+        isActive: true,
+        customDraft: draft as unknown as Prisma.InputJsonValue,
+      },
     });
-  }
+    await tx.roadmapItem.createMany({
+      data: itemsToCreate.map((item) => ({ ...item, roadmapId: created.id })),
+    });
+  });
 
   return getUserRoadmapWithProgress(userId);
 }

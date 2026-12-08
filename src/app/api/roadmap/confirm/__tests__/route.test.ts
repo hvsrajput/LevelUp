@@ -7,6 +7,7 @@ vi.mock("@/lib/auth", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: vi.fn(),
     roadmap: {
       findUnique: vi.fn(),
       updateMany: vi.fn(),
@@ -19,13 +20,15 @@ vi.mock("@/lib/prisma", () => ({
     },
     problem: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      createMany: vi.fn(),
     },
     user: {
       findUnique: vi.fn(),
     },
     catalogProblem: {
-      findFirst: vi.fn(),
-      upsert: vi.fn(),
+      findUnique: vi.fn(),
       findMany: vi.fn(),
     },
   },
@@ -36,11 +39,15 @@ import { prisma } from "@/lib/prisma";
 import { POST } from "../route";
 
 const authMock = vi.mocked(auth);
-const prismaMock = vi.mocked(prisma);
+const prismaMock = vi.mocked(prisma, { deep: true });
 
 describe("POST /api/roadmap/confirm (Change 3 Phase 2)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    (prismaMock.$transaction as any).mockImplementation((work: any) => work(prisma));
+    prismaMock.problem.findMany.mockResolvedValue([]);
+    prismaMock.problem.createMany.mockResolvedValue({ count: 1 });
+    prismaMock.catalogProblem.findMany.mockResolvedValue([]);
   });
 
   it("returns 401 when unauthenticated", async () => {
@@ -168,7 +175,7 @@ describe("POST /api/roadmap/confirm (Change 3 Phase 2)", () => {
 
     (prismaMock.problem.findMany as any).mockResolvedValueOnce([]); // user solved
     (prismaMock.roadmap.updateMany as any).mockResolvedValueOnce({});
-    (prismaMock.roadmap.update as any).mockResolvedValueOnce({});
+    (prismaMock.roadmap.update as any).mockResolvedValueOnce({ id: "draft-valid" });
     (prismaMock.roadmapItem.createMany as any).mockResolvedValueOnce({});
 
     // getUserRoadmapWithProgress mock responses
@@ -197,5 +204,8 @@ describe("POST /api/roadmap/confirm (Change 3 Phase 2)", () => {
     expect(json.roadmap).toBeDefined();
     expect(json.importReport).toBeDefined();
     expect(json.importReport.imported).toContain(56);
+    expect(prismaMock.problem.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: [expect.objectContaining({ userId: "user-confirm-success", leetcodeQuestionId: 56 })],
+    }));
   });
 });

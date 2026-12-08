@@ -7,6 +7,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { syncRecentSubmissions } from "@/lib/leetcode/sync-service";
 
+export const maxDuration = 60;
+
 export async function POST() {
   const session = await auth();
   if (!session?.user?.id) {
@@ -39,18 +41,18 @@ export async function POST() {
       username: user.leetcodeUsername,
       syncedCount: result.syncedCount,
       skippedCount: result.skippedCount,
+      failedTitles: result.failedTitles,
       syncedProblems: result.syncedProblems,
       message:
         result.syncedCount > 0
           ? `Successfully synced ${result.syncedCount} problem${result.syncedCount === 1 ? "" : "s"} from the past 24 hours.`
-          : "No new accepted submissions found in the past 24 hours.",
+          : "No problems were synced.",
     });
   } catch (error: unknown) {
     console.error("Failed to sync 24h LeetCode submissions:", error);
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to sync recent submissions from LeetCode. Please try again later.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: "Could not sync recent LeetCode submissions. Please try again." },
+      { status: 502 }
+    );
   }
 }

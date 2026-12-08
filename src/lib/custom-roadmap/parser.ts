@@ -358,67 +358,13 @@ export function parseRoadmapText(
       continue;
     }
 
-    // Check for Challenge header: "Challenge", "Challenge: Title", "Weekly Challenge"
-    const challengeMatch = line.match(
-      /^(?:challenge|weekly\s*challenge)(?:\s*[:\-–—]\s*|\s+)?(.*)$/i
-    );
-    if (challengeMatch) {
-      if (currentWeekNumber === null) {
-        issues.push({
-          line: lineNum,
-          type: "error",
-          message: `Challenge appears before any Week header.`,
-        });
-        continue;
-      }
+    // Recognize legacy headings so old pasted challenge blocks can be skipped.
+    if (/^(?:question of the week|weekly\s+challenge|challenge)(?:\s*[:\-–—]|\s*$)/i.test(line)) {
       isParsingChallenge = true;
       currentDayNumber = null;
       continue;
     }
-
-    // Line is a question line
-    if (isParsingChallenge) {
-      if (currentWeekNumber === null) {
-        issues.push({
-          line: lineNum,
-          type: "error",
-          message: `Question "${line}" appears before any Week header.`,
-        });
-        continue;
-      }
-
-      const weekDraft = weeksMap.get(currentWeekNumber)!;
-      if (weekDraft.challenge) {
-        issues.push({
-          line: lineNum,
-          type: "warning",
-          message: `Week ${currentWeekNumber} has more than one challenge problem line; extra lines are ignored.`,
-        });
-        continue;
-      }
-
-      const { entry, issues: lineIssues } = parseQuestionLine(line, lineNum);
-      issues.push(...lineIssues);
-
-      const normalizedKey = entry.slug
-        ? `slug:${entry.slug}`
-        : entry.leetcodeId !== undefined
-        ? `lc:${entry.leetcodeId}`
-        : `title:${normalizeTitle(entry.title)}`;
-
-      if (seenProblems.has(normalizedKey)) {
-        issues.push({
-          line: lineNum,
-          type: "warning",
-          message: `Duplicate problem "${entry.title}" skipped (already scheduled earlier in roadmap).`,
-        });
-        continue;
-      }
-      seenProblems.add(normalizedKey);
-
-      weekDraft.challenge = entry;
-      continue;
-    }
+    if (isParsingChallenge) continue;
 
     if (currentWeekNumber === null || currentDayNumber === null) {
       issues.push({
@@ -536,10 +482,6 @@ export function serializeDraft(draft: RoadmapDraft): string {
       }
     }
 
-    if (week.challenge) {
-      chunks.push("Challenge");
-      chunks.push(week.challenge.raw || week.challenge.title);
-    }
 
     chunks.push(""); // blank line separating weeks
   }

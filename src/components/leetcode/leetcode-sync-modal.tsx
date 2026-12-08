@@ -65,6 +65,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
   const [sync24hResult, setSync24hResult] = useState<{
     syncedCount: number;
     skippedCount: number;
+    failedTitles: string[];
     syncedProblems: Array<{
       title: string;
       questionId: number;
@@ -226,6 +227,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
       setSync24hResult({
         syncedCount: data.syncedCount,
         skippedCount: data.skippedCount,
+        failedTitles: data.failedTitles || [],
         syncedProblems: data.syncedProblems || [],
       });
 
@@ -562,10 +564,10 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
               <>
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-foreground">
-                    Sync any problems accepted on LeetCode within the last 24 hours.
+                    Sync accepted LeetCode submissions from the last 24 hours.
                   </p>
                   <p className="text-xs text-secondary">
-                    Deduplicated automatically. Existing problems are marked as solved.
+                    LeetCode provides up to 20 recent accepted submissions. Existing problems are marked as solved.
                   </p>
                 </div>
 
@@ -617,9 +619,16 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                           </li>
                         ))}
                       </ul>
-                    ) : (
+                    ) : sync24hResult.failedTitles.length === 0 && (
                       <p className="text-secondary py-2 text-center font-medium">
-                        No accepted submissions found in the last 24 hours.
+                        {sync24hResult.skippedCount > 0
+                          ? "Your recent accepted submissions are already synced."
+                          : "No accepted submissions found in the last 24 hours."}
+                      </p>
+                    )}
+                    {sync24hResult.failedTitles.length > 0 && (
+                      <p className="text-destructive" role="alert">
+                        Could not sync {sync24hResult.failedTitles.join(", ")}. Try syncing again.
                       </p>
                     )}
                   </div>

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   getCandidatesForTopic,
   generateProposalForShortfalls,
-  importProblemsToCatalog,
+  importRoadmapProblems,
   clearCandidateCacheForTesting,
   sanitizeProblemDescription,
   type ShortfallSlot,
@@ -124,20 +124,12 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
     });
   });
 
-  describe("Catalog Batch Import & Partial Failure Handling", () => {
+  describe("Personal problem import and partial failures", () => {
     it("reports partial failures without blocking remaining imports", async () => {
-      vi.spyOn(prisma.catalogProblem, "findFirst").mockResolvedValue(null);
-      vi.spyOn(prisma.catalogProblem, "upsert").mockResolvedValue({
-        id: "mock-id",
-        title: "Problem 8888",
-        slug: "problem-8888",
-        difficulty: "MEDIUM",
-        topicTags: [],
-        patternTag: null,
-        summary: "",
-        leetcodeQuestionId: 8888,
-        createdAt: new Date(),
-      });
+      vi.spyOn(prisma.problem, "findUnique").mockResolvedValue(null);
+      vi.spyOn(prisma.problem, "findFirst").mockResolvedValue(null);
+      const createProblems = vi.spyOn(prisma.problem, "createMany").mockResolvedValue({ count: 1 });
+      vi.spyOn(prisma.catalogProblem, "findUnique").mockResolvedValue(null);
 
       vi.spyOn(MockLeetCodeClient.prototype, "getProblemByNumber").mockImplementation(async (num: number) => {
         if (num === 999999) {
@@ -154,8 +146,11 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
         };
       });
 
-      const report = await importProblemsToCatalog([8888, 999999]);
+      const report = await importRoadmapProblems("user-1", [8888, 999999]);
       expect(report.imported).toContain(8888);
+      expect(createProblems).toHaveBeenCalledWith(expect.objectContaining({
+        data: [expect.objectContaining({ userId: "user-1", leetcodeQuestionId: 8888 })],
+      }));
       expect(report.failed.length).toBe(1);
       expect(report.failed[0].questionNumber).toBe(999999);
       expect(report.failed[0].reason).toContain("could not be found");
@@ -249,7 +244,7 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
         level: "beginner",
       });
 
-      expect(res.items).toHaveLength(8);
+      expect(res.items).toHaveLength(7);
       expect(res.shortfalls).toHaveLength(0);
       expect(res.limitedTopicsNote).toBeNull();
     });

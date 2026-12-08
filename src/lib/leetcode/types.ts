@@ -17,10 +17,10 @@ export interface LeetCodeSubmission {
   id: string;
   title: string;
   titleSlug: string;
-  questionId: number;
+  questionId?: number;
   timestamp: number; // Unix seconds
   statusDisplay: string; // "Accepted"
-  lang: string;
+  lang?: string;
   code?: string;
 }
 

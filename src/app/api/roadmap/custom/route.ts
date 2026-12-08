@@ -41,9 +41,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (draft.weeks.length === 0) {
+    if (!draft.weeks.some((week) => week.days?.length)) {
       return NextResponse.json(
-        { error: "Roadmap must have at least one week." },
+        { error: "Roadmap must have at least one day." },
         { status: 400 }
       );
     }

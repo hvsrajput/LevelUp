@@ -5,6 +5,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -48,11 +49,53 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { formatDateDisplay } from "@/lib/date";
-import type { UserRoadmapData } from "@/lib/recommendations/roadmap";
+import { safeLeetCodeUrl } from "@/lib/leetcode/url";
+import type { RoadmapProblemStatus, UserRoadmapData } from "@/lib/recommendations/roadmap";
 import type { RoadmapProposal } from "@/lib/recommendations/roadmap-proposals";
 import type { RoadmapDraft } from "@/lib/custom-roadmap/types";
 import { CustomRoadmapBuilder } from "@/components/custom-roadmap-builder";
 import { RoadmapImportPreviewDialog } from "@/components/roadmap/roadmap-import-preview-dialog";
+
+function RoadmapProblemRow({
+  problem,
+  compact = false,
+}: {
+  problem: RoadmapProblemStatus;
+  compact?: boolean;
+}) {
+  const difficulty = problem.difficulty.toLowerCase() as "easy" | "medium" | "hard";
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_6rem] items-center gap-2 text-xs">
+      {problem.userProblemId ? (
+        <Link
+          href={`/problems/${problem.userProblemId}`}
+          title={problem.title}
+          className="min-w-0 rounded font-medium text-foreground underline decoration-border underline-offset-2 [overflow-wrap:anywhere] hover:decoration-current focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          {problem.title}
+        </Link>
+      ) : (
+        <span className="min-w-0 [overflow-wrap:anywhere]" title={problem.title}>{problem.title}</span>
+      )}
+      {compact ? (
+        <span className="shrink-0 text-[11px] font-medium text-secondary">{difficulty}</span>
+      ) : (
+        <Badge variant={difficulty} className="shrink-0 px-1.5 py-0 text-xs font-semibold">
+          {problem.difficulty}
+        </Badge>
+      )}
+      {safeLeetCodeUrl(problem.url) && (
+        <SolveButton
+          url={problem.url}
+          label="LeetCode"
+          size="sm"
+          variant="outline"
+          className="h-7 justify-self-end px-2 text-[11px]"
+        />
+      )}
+    </div>
+  );
+}
 
 export default function RoadmapPage() {
   const [data, setData] = useState<UserRoadmapData | null>(null);
@@ -570,47 +613,8 @@ export default function RoadmapPage() {
 
                       {/* Problems in this day item */}
                       <div className="mt-3 pt-3 border-t border-border/50 space-y-2 pl-0 sm:pl-6">
-                        {dayItem.problems.map((prob) => (
-                          <div
-                            key={prob.title}
-                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg bg-tint/60 border border-border/50 p-2.5"
-                          >
-                            <div className="flex items-center gap-2">
-                              {prob.isSolved ? (
-                                <Badge variant="solved" className="text-xs font-semibold gap-1">
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  Solved
-                                </Badge>
-                              ) : (
-                                <Badge variant="secondary" className="text-xs font-medium bg-card">
-                                  Unsolved
-                                </Badge>
-                              )}
-                              <span className="font-semibold text-xs text-foreground">{prob.title}</span>
-                              <Badge
-                                variant={
-                                  prob.difficulty.toLowerCase() === "easy"
-                                    ? "easy"
-                                    : prob.difficulty.toLowerCase() === "medium"
-                                    ? "medium"
-                                    : "hard"
-                                }
-                                className="text-xs px-1.5 py-0 font-semibold"
-                              >
-                                {prob.difficulty}
-                              </Badge>
-                            </div>
-
-                            <div className="w-full sm:w-auto">
-                              <SolveButton
-                                url={prob.url}
-                                label="Solve Problem"
-                                size="sm"
-                                variant={prob.isSolved ? "secondary" : "dark"}
-                                className="h-8 text-xs rounded-lg"
-                              />
-                            </div>
-                          </div>
+                        {dayItem.problems.map((problem) => (
+                          <RoadmapProblemRow key={problem.userProblemId || problem.title} problem={problem} />
                         ))}
                       </div>
                     </div>
@@ -670,33 +674,9 @@ export default function RoadmapPage() {
                       <span className="text-xs text-secondary font-medium">{item.concept}</span>
                     </div>
 
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {item.problems.map((prob) => (
-                        <div
-                          key={prob.title}
-                          className="flex items-center gap-2 rounded-md bg-tint/60 border border-border/50 px-2.5 py-1 text-xs"
-                        >
-                          <span className="font-medium text-foreground">{prob.title}</span>
-                          <Badge
-                            variant={
-                              prob.difficulty.toLowerCase() === "easy"
-                                ? "easy"
-                                : prob.difficulty.toLowerCase() === "medium"
-                                ? "medium"
-                                : "hard"
-                            }
-                            className="text-xs px-1.5 py-0 font-semibold"
-                          >
-                            {prob.difficulty}
-                          </Badge>
-                          <SolveButton
-                            url={prob.url}
-                            label="Solve"
-                            size="sm"
-                            variant="secondary"
-                            className="h-6 px-2 text-xs rounded-md"
-                          />
-                        </div>
+                    <div className="space-y-2 pt-1">
+                      {item.problems.map((problem) => (
+                        <RoadmapProblemRow key={problem.userProblemId || problem.title} problem={problem} />
                       ))}
                     </div>
                   </div>
@@ -790,7 +770,7 @@ export default function RoadmapPage() {
 
                   {/* Grid (4 columns at 1024px+, 2 columns from 640px, 1 column below) */}
                   {isExpanded && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6 mt-6">
+                    <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
                       {/* Day 1 to Day 7 cards */}
                       {week.items.map((dayItem) => {
                         const dayNum = dayItem.dayIndex || dayItem.dayNumber;
@@ -838,30 +818,11 @@ export default function RoadmapPage() {
                               )}
                             </div>
 
-                            {/* Card Bottom: At most 2 problems, single line each */}
+                            {/* Card Bottom: Daily problems */}
                             <div className="space-y-2 pt-3 border-t border-border/40">
                               {dayItem.problems.length > 0 ? (
-                                dayItem.problems.slice(0, 2).map((prob) => (
-                                  <div
-                                    key={prob.title}
-                                    className="flex items-center justify-between gap-2 text-xs"
-                                  >
-                                    <a
-                                      href={
-                                        prob.url ||
-                                        `/problems?q=${encodeURIComponent(prob.title)}`
-                                      }
-                                      target={prob.url ? "_blank" : undefined}
-                                      rel={prob.url ? "noopener noreferrer" : undefined}
-                                      title={prob.title}
-                                      className="truncate font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
-                                    >
-                                      {prob.title}
-                                    </a>
-                                    <span className="shrink-0 text-[11px] text-secondary lowercase font-medium">
-                                      {prob.difficulty.toLowerCase()}
-                                    </span>
-                                  </div>
+                                dayItem.problems.map((problem) => (
+                                  <RoadmapProblemRow key={problem.userProblemId || problem.title} problem={problem} compact />
                                 ))
                               ) : (
                                 <span className="text-xs text-secondary italic">
@@ -873,62 +834,6 @@ export default function RoadmapPage() {
                         );
                       })}
 
-                      {/* 8th Card: Question of the week (if challenge item exists for this week) */}
-                      {week.challengeItem && (
-                        <div className="rounded-[20px] p-5 min-h-[150px] flex flex-col justify-between bg-[#14221A] text-[#E8F0DF] border border-[#223528] shadow-xs">
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-accent-orange uppercase tracking-wider">
-                                Question of the week
-                              </span>
-                              {week.challengeItem.isCompleted && (
-                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#55B338]">
-                                  <Check className="h-3.5 w-3.5" /> Cleared
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-[#8A977E]">
-                              Hardest problem for this week&apos;s topic
-                            </p>
-                          </div>
-
-                          <div className="pt-3 border-t border-[#223528]">
-                            {week.challengeItem.problems.length > 0 ? (
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <a
-                                  href={
-                                    week.challengeItem.problems[0].url ||
-                                    `/problems?q=${encodeURIComponent(
-                                      week.challengeItem.problems[0].title
-                                    )}`
-                                  }
-                                  target={
-                                    week.challengeItem.problems[0].url
-                                      ? "_blank"
-                                      : undefined
-                                  }
-                                  rel={
-                                    week.challengeItem.problems[0].url
-                                      ? "noopener noreferrer"
-                                      : undefined
-                                  }
-                                  title={week.challengeItem.problems[0].title}
-                                  className="truncate font-bold text-[#E8F0DF] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
-                                >
-                                  {week.challengeItem.problems[0].title}
-                                </a>
-                                <span className="shrink-0 text-[11px] text-[#8A977E] lowercase font-medium">
-                                  {week.challengeItem.problems[0].difficulty.toLowerCase()}
-                                </span>
-                              </div>
-                            ) : (
-                              <span className="text-xs italic text-[#8A977E]">
-                                No challenge problem
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>

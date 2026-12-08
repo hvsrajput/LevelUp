@@ -20,7 +20,6 @@ export interface WeekDraft {
   weekNumber: number; // 1..26
   title?: string;
   days: DayDraft[];
-  challenge?: QuestionEntry;
 }
 
 export interface RoadmapDraft {
@@ -63,7 +62,6 @@ export interface ResolvedWeek {
   weekNumber: number;
   title?: string;
   days: ResolvedDay[];
-  challenge?: ResolvedQuestionEntry;
 }
 
 export interface DraftTotals {

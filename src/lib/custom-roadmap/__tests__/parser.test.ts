@@ -316,7 +316,7 @@ https://leetcode.com/problems/valid-palindrome/
       expect(pastedDraft).toEqual(formDraft);
     });
 
-    it("parses optional Weekly Challenge and ignores excess lines with warning", () => {
+    it("skips legacy challenge blocks and keeps the following day", () => {
       const pasteText = `
 Week 1: Arrays
 Day 1
@@ -324,19 +324,22 @@ Two Sum
 Challenge
 Trapping Rain Water
 Extra Problem Line
+Day 2
+Trapping Rain Water
 `.trim();
 
       const { draft, issues } = parseRoadmapText(pasteText);
       expect(draft.weeks).toHaveLength(1);
-      expect(draft.weeks[0].challenge).toBeDefined();
-      expect(draft.weeks[0].challenge?.title).toBe("Trapping Rain Water");
-      expect(issues.some((i) => i.message.includes("more than one challenge problem line"))).toBe(true);
+      expect(draft.weeks[0].days.map((day) => day.questions.map((question) => question.title)))
+        .toEqual([["Two Sum"], ["Trapping Rain Water"]]);
+      expect(issues.some((issue) => issue.type === "error")).toBe(false);
     });
 
-    it("satisfies round trip with Challenge in serializeDraft and parseRoadmapText", () => {
+    it("omits legacy challenges when serializing a roadmap", () => {
       const originalText = `Week 1: Arrays\nDay 1\nTwo Sum\nChallenge\nTrapping Rain Water`;
       const parsed1 = parseRoadmapText(originalText).draft;
       const serialized = serializeDraft(parsed1);
+      expect(serialized).not.toContain("Challenge");
       const parsed2 = parseRoadmapText(serialized).draft;
       expect(parsed2).toEqual(parsed1);
     });

@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { getLeetCodeClient } from "@/lib/leetcode/client";
 import type { LeetCodeTagProblem } from "@/lib/leetcode/types";
 import { type CatalogProblemItem } from "@/lib/catalog/catalog-data";
-import { sanitizeCatalogTags, generateCatalogSlug } from "@/lib/catalog/dedup";
+import { generateCatalogSlug } from "@/lib/catalog/dedup";
+import { generateShortCode } from "@/lib/utils";
 
 export interface ProposedProblem {
   questionNumber: number;
@@ -254,92 +255,83 @@ export interface ImportBatchReport {
 }
 
 /**
- * Imports selected problems into the shared CatalogProblem table with retries and partial-failure handling.
+ * Imports selected LeetCode problems into the user's normal problem tracker.
  */
-export async function importProblemsToCatalog(
+export async function importRoadmapProblems(
+  userId: string,
   questionNumbers: number[]
 ): Promise<ImportBatchReport> {
   const client = getLeetCodeClient();
-  const report: ImportBatchReport = {
-    imported: [],
-    alreadyExisted: [],
-    failed: [],
-  };
+  const report: ImportBatchReport = { imported: [], alreadyExisted: [], failed: [] };
 
-  for (const qNum of questionNumbers) {
+  for (const questionNumber of new Set(questionNumbers)) {
     try {
-      // 1. Check if already exists in CatalogProblem
-      let existing = null;
-      try {
-        existing = await prisma.catalogProblem.findFirst({
-          where: { leetcodeQuestionId: qNum },
-        });
-      } catch {
-        // In test mode / without database connection, proceed
-        existing = null;
-      }
-
-      if (existing) {
-        report.alreadyExisted.push(qNum);
+      const tracked = await prisma.problem.findUnique({
+        where: { userId_leetcodeQuestionId: { userId, leetcodeQuestionId: questionNumber } },
+        select: { id: true },
+      });
+      if (tracked) {
+        report.alreadyExisted.push(questionNumber);
         continue;
       }
 
-      // 2. Fetch with retries
-      let details = null;
-      let lastErr = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          details = await client.getProblemByNumber(qNum);
-          if (details) break;
-        } catch (e) {
-          lastErr = e;
-        }
+      const catalog = await prisma.catalogProblem.findUnique({
+        where: { leetcodeQuestionId: questionNumber },
+      });
+      const details = catalog ? null : (
+        await client.getProblemByNumber(questionNumber) ??
+        await client.getProblemByNumber(questionNumber)
+      );
+      const metadata = catalog ?? details;
+      if (!metadata || (!catalog && details?.questionId !== questionNumber)) {
+        throw new Error(`Question #${questionNumber} could not be found`);
       }
 
-      if (!details) {
-        throw new Error(lastErr instanceof Error ? lastErr.message : `Question #${qNum} could not be found`);
-      }
-
-      const slug = details.titleSlug || generateCatalogSlug(details.title);
-      const cleanSummary = sanitizeProblemDescription(details.content) || details.title;
-      const cleanTopics = sanitizeCatalogTags(details.topicTags || []);
-
-      // 3. Upsert into CatalogProblem
-      try {
-        await prisma.catalogProblem.upsert({
-          where: { leetcodeQuestionId: details.questionId },
-          update: {
-            title: details.title,
-            slug,
-            difficulty: details.difficulty,
-            topicTags: cleanTopics,
-            patternTag: null,
-            summary: cleanSummary.slice(0, 1000),
-          },
-          create: {
-            title: details.title,
-            slug,
-            leetcodeQuestionId: details.questionId,
-            difficulty: details.difficulty,
-            topicTags: cleanTopics,
-            patternTag: null,
-            summary: cleanSummary.slice(0, 1000),
+      const title = metadata.title;
+      const titleSlug = catalog?.slug || details?.titleSlug || generateCatalogSlug(title);
+      const description = catalog?.summary || (details && sanitizeProblemDescription(details.content)) || title;
+      const existing = await prisma.problem.findFirst({
+        where: {
+          userId,
+          leetcodeQuestionId: null,
+          OR: [
+            { titleSlug },
+            { title: { equals: title, mode: "insensitive" } },
+          ],
+        },
+      });
+      if (existing) {
+        await prisma.problem.update({
+          where: { id: existing.id },
+          data: {
+            leetcodeQuestionId: questionNumber,
+            titleSlug,
+            catalogProblemId: catalog?.id,
           },
         });
-      } catch (e) {
-        // If in test mode or DATABASE_URL is not configured, don't fail the import if details were fetched
-        if (process.env.NODE_ENV === "test" || process.env.VITEST || !process.env.DATABASE_URL) {
-          // in test mode or without db
-        } else {
-          throw e;
-        }
+        report.alreadyExisted.push(questionNumber);
+        continue;
       }
 
-      report.imported.push(qNum);
-    } catch (err) {
+      const { count } = await prisma.problem.createMany({
+        data: [{
+          userId,
+          title,
+          description,
+          difficulty: metadata.difficulty,
+          source: "LEETCODE",
+          shortCode: generateShortCode(),
+          leetcodeQuestionId: questionNumber,
+          titleSlug,
+          catalogProblemId: catalog?.id,
+        }],
+        skipDuplicates: true,
+      });
+      (count > 0 ? report.imported : report.alreadyExisted).push(questionNumber);
+    } catch (error) {
       report.failed.push({
-        questionNumber: qNum,
-        reason: err instanceof Error ? err.message : "Import failed",
+        questionNumber,
+        reason: error instanceof Error ? error.message : "Import failed",
       });
     }
   }

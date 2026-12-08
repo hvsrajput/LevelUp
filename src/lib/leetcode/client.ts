@@ -355,50 +355,39 @@ export class GraphQLLeetCodeClient implements ILeetCodeClient {
   }
 
   async getRecentSubmissions(username: string): Promise<LeetCodeSubmission[]> {
+    // LeetCode's public recent-accepted endpoint caps the response at 20.
     const query = `
       query recentAcSubmissions($username: String!) {
-        recentAcSubmissionList(username: $username, limit: 30) {
+        recentAcSubmissionList(username: $username, limit: 20) {
           id
           title
           titleSlug
           timestamp
-          statusDisplay
-          lang
         }
       }
     `;
 
-    try {
-      const data = await this.graphqlQuery(query, { username });
-      const rawList = data?.recentAcSubmissionList || [];
-
-      return rawList.map(
-        (s: {
-          id: string;
-          title: string;
-          titleSlug: string;
-          timestamp: string;
-          statusDisplay?: string;
-          lang: string;
-        }) => {
-          const cat = CURATED_CATALOG_PROBLEMS.find(
-            (c) => c.title.toLowerCase() === s.title.toLowerCase()
-          );
-          return {
-            id: s.id,
-            title: s.title,
-            titleSlug: s.titleSlug,
-            questionId: cat?.leetcodeQuestionId || parseInt(s.id, 10) || 1,
-            timestamp: parseInt(s.timestamp, 10),
-            statusDisplay: s.statusDisplay || "Accepted",
-            lang: s.lang,
-          };
-        }
-      );
-    } catch (err) {
-      console.error("Failed to fetch recent submissions:", err);
-      return [];
+    const data = await this.graphqlQuery(query, { username });
+    const submissions = data?.recentAcSubmissionList;
+    if (!Array.isArray(submissions)) {
+      throw new Error("LeetCode did not return recent accepted submissions for this profile.");
     }
+
+    return submissions.map((submission) => {
+      const timestamp = Number(submission?.timestamp);
+      if (!submission?.id || typeof submission.title !== "string" ||
+          typeof submission.titleSlug !== "string" || !submission.titleSlug ||
+          !Number.isSafeInteger(timestamp) || timestamp <= 0) {
+        throw new Error("LeetCode returned an invalid recent submission.");
+      }
+      return {
+        id: String(submission.id),
+        title: submission.title,
+        titleSlug: submission.titleSlug,
+        timestamp,
+        statusDisplay: "Accepted",
+      };
+    });
   }
 
   async getAllSolvedProblems(

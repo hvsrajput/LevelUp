@@ -1,11 +1,11 @@
 // =============================================================================
-// Roadmap Problem Catalog Ingestion API: POST (Batch Chunk of 10)
+// Roadmap Problem Import API: POST (Batch Chunk of 10)
 // =============================================================================
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { importProblemsToCatalog } from "@/lib/recommendations/roadmap-proposals";
+import { importRoadmapProblems } from "@/lib/recommendations/roadmap-proposals";
 
 export const maxDuration = 30;
 
@@ -34,13 +34,13 @@ export async function POST(req: Request) {
     }
 
     const { questionNumbers } = parsed.data;
-    const report = await importProblemsToCatalog(questionNumbers);
+    const report = await importRoadmapProblems(session.user.id, questionNumbers);
 
     return NextResponse.json({ report });
   } catch (error) {
-    console.error("Failed to import problems to catalog:", error);
+    console.error("Failed to import roadmap problems:", error);
     return NextResponse.json(
-      { error: "Failed to import problems to catalog" },
+      { error: "Failed to import roadmap problems" },
       { status: 500 }
     );
   }

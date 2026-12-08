@@ -344,15 +344,10 @@ export async function resolveDraft(
       });
     }
 
-    const resolvedChallenge = week.challenge
-      ? resolveQuestionEntry(week.challenge)
-      : undefined;
-
     resolvedWeeks.push({
       weekNumber: week.weekNumber,
       title: week.title,
       days: resolvedDays,
-      challenge: resolvedChallenge,
     });
   }
 

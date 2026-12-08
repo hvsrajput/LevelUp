@@ -11,6 +11,31 @@ describe("LeetCode Client Contract & Validation (Step 2)", () => {
   });
 
   describe("1. Fixture Contract Test", () => {
+    it("keeps a public submission ID separate from the LeetCode question number", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+        data: { recentAcSubmissionList: [{
+          id: "3412049118",
+          title: "Running Sum of 1d Array",
+          titleSlug: "running-sum-of-1d-array",
+          timestamp: "1796702400",
+        }] },
+      }));
+      expect(await client.getRecentSubmissions("lee215")).toEqual([{
+        id: "3412049118",
+        title: "Running Sum of 1d Array",
+        titleSlug: "running-sum-of-1d-array",
+        timestamp: 1796702400,
+        statusDisplay: "Accepted",
+      }]);
+    });
+
+    it("rejects upstream sync errors so they cannot look like an empty submission list", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+        errors: [{ message: "Service unavailable" }],
+      }));
+      await expect(client.getRecentSubmissions("lee215")).rejects.toThrow("Service unavailable");
+    });
+
     it("parses recorded JSON fixture correctly with query variables and headers", async () => {
       let capturedUrl = "";
       let capturedInit: RequestInit | undefined;

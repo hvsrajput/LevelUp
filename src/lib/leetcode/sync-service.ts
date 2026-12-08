@@ -5,10 +5,13 @@
 import { prisma } from "@/lib/prisma";
 import { getLeetCodeClient } from "./client";
 import { generateShortCode } from "@/lib/utils";
+import { getTodayInTimezone, sanitizeTimezone } from "@/lib/date";
+import { sanitizeCatalogTags } from "@/lib/catalog/dedup";
 
 export interface Sync24hResult {
   syncedCount: number;
   skippedCount: number;
+  failedTitles: string[];
   syncedProblems: Array<{
     title: string;
     questionId: number;
@@ -26,173 +29,174 @@ export async function syncRecentSubmissions(
   username: string
 ): Promise<Sync24hResult> {
   const client = getLeetCodeClient();
-  const recentSubmissions = await client.getRecentSubmissions(username);
+  const now = Math.floor(Date.now() / 1000);
+  const recent = await client.getRecentSubmissions(username);
+  const accepted = recent
+    .filter((submission) =>
+      submission.timestamp >= now - 86_400 &&
+      submission.timestamp <= now &&
+      submission.statusDisplay.toLowerCase() === "accepted"
+    )
+    .sort((a, b) => a.timestamp - b.timestamp);
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  const oneDayAgoSec = nowSec - 86400; // last 24 hours
+  const timezone = sanitizeTimezone((await prisma.user.findUnique({
+    where: { id: userId },
+    select: { timezone: true },
+  }))?.timezone);
+  const result: Sync24hResult = {
+    syncedCount: 0,
+    skippedCount: 0,
+    syncedProblems: [],
+    failedTitles: [],
+  };
+  const seenSlugs = new Set<string>();
+  const syncedQuestionIds = new Set<number>();
 
-  // Filter for submissions within last 24 hours and with status "Accepted"
-  const pastDaySubmissions = recentSubmissions.filter(
-    (s) => s.timestamp >= oneDayAgoSec && s.statusDisplay.toLowerCase() === "accepted"
-  );
-
-  let syncedCount = 0;
-  let skippedCount = 0;
-  const syncedProblems: Sync24hResult["syncedProblems"] = [];
-
-  // Group by questionId so we don't process multiple submissions for the same question twice
-  const uniqueByQuestionId = new Map<number, (typeof pastDaySubmissions)[0]>();
-  for (const sub of pastDaySubmissions) {
-    if (!uniqueByQuestionId.has(sub.questionId)) {
-      uniqueByQuestionId.set(sub.questionId, sub);
+  for (const submission of accepted) {
+    const slug = submission.titleSlug;
+    if (seenSlugs.has(slug)) {
+      result.skippedCount++;
+      continue;
     }
-  }
+    seenSlugs.add(slug);
 
-  for (const [questionId, sub] of uniqueByQuestionId.entries()) {
-    // 1. Check if user already has a Problem with this leetcodeQuestionId
-    const existing = await prisma.problem.findFirst({
-      where: {
-        userId,
-        leetcodeQuestionId: questionId,
-      },
-    });
-
-    const solvedDate = new Date(sub.timestamp * 1000);
-
-    if (existing) {
-      // Idempotently update status to SOLVED with latest solve date
-      await prisma.problem.update({
-        where: { id: existing.id },
-        data: {
-          status: "SOLVED",
-          solvedAt: existing.solvedAt || solvedDate,
-        },
-      });
-
-      // Add a submission record if provided
-      if (sub.code) {
-        await prisma.submission.create({
-          data: {
-            problemId: existing.id,
-            userId,
-            language: sub.lang,
-            code: sub.code,
-            notes: "Imported from LeetCode sync",
-          },
-        }).catch(() => {});
+    try {
+      const details = await client.getProblemBySlug(slug);
+      const questionId = details?.questionId ?? submission.questionId;
+      if (!questionId || !Number.isSafeInteger(questionId) || questionId < 1) {
+        throw new Error("The official problem number could not be resolved.");
+      }
+      if (syncedQuestionIds.has(questionId)) {
+        result.skippedCount++;
+        continue;
       }
 
-      syncedProblems.push({
-        title: existing.title,
-        questionId,
-        difficulty: existing.difficulty,
-        isNew: false,
+      const byNumber = await prisma.problem.findFirst({
+        where: { userId, leetcodeQuestionId: questionId },
       });
-      syncedCount++;
-    } else {
-      // 2. Resolve problem details from LeetCode
-      let details = await client.getProblemBySlug(sub.titleSlug);
-      if (!details) {
-        details = await client.getProblemByNumber(questionId);
-      }
-
-      const title = details?.title || sub.title;
-      const difficulty = details?.difficulty || "MEDIUM";
-      const description = details?.content || `LeetCode Problem #${questionId}: ${title}`;
-      const topicTags = details?.topicTags || [];
-      const shortCode = generateShortCode();
-
-      const created = await prisma.problem.create({
-        data: {
-          userId,
-          title,
-          difficulty,
-          description,
-          source: "LEETCODE",
-          status: "SOLVED",
-          solvedAt: solvedDate,
-          shortCode,
-          leetcodeQuestionId: questionId,
-          titleSlug: sub.titleSlug,
-        },
-      });
-
-      if (created) {
-        // Upsert topic links
-        for (const topicName of topicTags) {
-          const slug = topicName.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s+/g, "-");
-          const topic = await prisma.topic.upsert({
-            where: { name: topicName },
-            update: {},
-            create: { name: topicName, slug },
+      const title = details?.title ?? submission.title;
+      const existing = byNumber && (
+        !byNumber.titleSlug || byNumber.titleSlug === slug || byNumber.title.toLowerCase() === title.toLowerCase()
+      )
+        ? byNumber
+        : await prisma.problem.findFirst({
+            where: {
+              userId,
+              OR: [
+                { titleSlug: slug },
+                { leetcodeQuestionId: null, title: { equals: title, mode: "insensitive" } },
+              ],
+            },
           });
 
-          await prisma.topicOnProblem.create({
-            data: {
-              problemId: created.id,
-              topicId: topic.id,
-            },
-          }).catch(() => {});
-        }
+      if (byNumber && !existing) throw new Error("The problem number is already linked to another title.");
 
-        // Add submission record if solution code exists
-        if (sub.code) {
+      const solvedAt = existing?.solvedAt ?? new Date(submission.timestamp * 1000);
+      const solvedDay = existing?.solvedDay ?? getTodayInTimezone(timezone, solvedAt);
+      const solve = { status: "SOLVED" as const, solvedAt, solvedDay };
+
+      if (
+        existing?.status === "SOLVED" && existing.solvedAt && existing.solvedDay &&
+        existing.leetcodeQuestionId === questionId && existing.titleSlug === slug
+      ) {
+        syncedQuestionIds.add(questionId);
+        result.skippedCount++;
+        continue;
+      }
+
+      const create = {
+        ...solve,
+        userId,
+        title,
+        difficulty: details?.difficulty ?? ("MEDIUM" as const),
+        description: details?.content || submission.title,
+        source: "LEETCODE" as const,
+        shortCode: generateShortCode(),
+        leetcodeQuestionId: questionId,
+        titleSlug: slug,
+      };
+      const update = {
+        ...solve,
+        titleSlug: slug,
+        // A previous sync may have stored a submission ID on this problem.
+        ...(byNumber && byNumber.id !== existing?.id ? {} : { leetcodeQuestionId: questionId }),
+      };
+      const problem = existing
+        ? await prisma.problem.update({ where: { id: existing.id }, data: update })
+        : await prisma.problem.upsert({
+            where: { userId_leetcodeQuestionId: { userId, leetcodeQuestionId: questionId } },
+            update: {},
+            create,
+          });
+
+      if (problem.status !== "SOLVED") {
+        await prisma.problem.update({ where: { id: problem.id }, data: update });
+      }
+
+      if (submission.code && submission.lang) {
+        const saved = await prisma.submission.findFirst({
+          where: { userId, problemId: problem.id, code: submission.code, language: submission.lang },
+        });
+        if (!saved) {
           await prisma.submission.create({
             data: {
-              problemId: created.id,
               userId,
-              language: sub.lang,
-              code: sub.code,
+              problemId: problem.id,
+              language: submission.lang,
+              code: submission.code,
               notes: "Imported from LeetCode sync",
             },
-          }).catch(() => {});
+          });
         }
+      }
 
-        // Ensure problem is in CatalogProblem
-        const catalogMatch = await prisma.catalogProblem.findFirst({
-          where: {
-            OR: [
-              { leetcodeQuestionId: questionId },
-              { title },
-            ],
-          },
-        });
-        if (!catalogMatch) {
-          const slug = title
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/(^-|-$)/g, "");
-          await prisma.catalogProblem.create({
-            data: {
+      if (!existing && details) {
+        const tags = sanitizeCatalogTags(details.topicTags);
+        try {
+          await prisma.catalogProblem.createMany({
+            data: [{
               title,
               slug,
               leetcodeQuestionId: questionId,
-              difficulty,
-              topicTags: topicTags.filter((t) => typeof t === "string" && !t.startsWith("#")),
-              patternTag: null,
-              summary: description.slice(0, 300),
-            },
-          }).catch(() => {});
+              difficulty: details.difficulty,
+              topicTags: tags,
+              summary: details.content.slice(0, 300),
+            }],
+            skipDuplicates: true,
+          });
+          for (const name of new Set(tags)) {
+            const tagSlug = name.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s+/g, "-");
+            const topic = await prisma.topic.upsert({
+              where: { name },
+              update: {},
+              create: { name, slug: tagSlug },
+            });
+            await prisma.topicOnProblem.upsert({
+              where: { problemId_topicId: { problemId: problem.id, topicId: topic.id } },
+              update: {},
+              create: { problemId: problem.id, topicId: topic.id },
+            });
+          }
+        } catch (error) {
+          console.warn("Could not save optional LeetCode problem metadata", slug, error);
         }
-
-        syncedProblems.push({
-          title,
-          questionId,
-          difficulty,
-          isNew: true,
-        });
-        syncedCount++;
       }
+
+      result.syncedProblems.push({
+        title: problem.title,
+        questionId,
+        difficulty: problem.difficulty,
+        isNew: !existing && problem.shortCode === create.shortCode,
+      });
+      result.syncedCount++;
+      syncedQuestionIds.add(questionId);
+    } catch (error) {
+      console.error("Failed to sync LeetCode problem", slug, error);
+      result.failedTitles.push(submission.title);
     }
   }
 
-  skippedCount = pastDaySubmissions.length - uniqueByQuestionId.size;
-
-  return {
-    syncedCount,
-    skippedCount,
-    syncedProblems,
-  };
+  return result;
 }
 
 /**

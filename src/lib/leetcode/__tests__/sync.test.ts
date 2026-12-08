@@ -3,23 +3,28 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
+    user: { findUnique: vi.fn().mockResolvedValue({ timezone: "UTC" }) },
     problem: {
       findFirst: vi.fn(),
       update: vi.fn(),
       create: vi.fn(),
+      upsert: vi.fn(),
     },
     topic: {
       upsert: vi.fn(),
     },
     topicOnProblem: {
       create: vi.fn(),
+      upsert: vi.fn(),
     },
     submission: {
+      findFirst: vi.fn(),
       create: vi.fn(),
     },
     catalogProblem: {
       findFirst: vi.fn(),
       create: vi.fn(),
+      createMany: vi.fn(),
     },
   },
 }));
@@ -72,7 +77,7 @@ describe("LeetCode Sync Service", () => {
       );
 
       // Verify problem.create was NOT called
-      expect(prismaMock.problem.create).not.toHaveBeenCalled();
+      expect(prismaMock.problem.upsert).not.toHaveBeenCalled();
 
       expect(result.syncedCount).toBeGreaterThanOrEqual(1);
       expect(result.syncedProblems[0].isNew).toBe(false);
@@ -82,12 +87,10 @@ describe("LeetCode Sync Service", () => {
       // No existing problem
       prismaMock.problem.findFirst.mockResolvedValue(null);
 
-      prismaMock.problem.create.mockResolvedValue({
-        id: "prob-new-1",
-        title: "Two Sum",
-        difficulty: "EASY",
-        status: "SOLVED",
-      });
+      prismaMock.problem.upsert.mockImplementation(async ({ create }) => ({
+        id: `prob-new-${create.leetcodeQuestionId}`,
+        ...create,
+      }));
 
       prismaMock.topic.upsert.mockResolvedValue({ id: "topic-1" } as any);
       prismaMock.topicOnProblem.create.mockResolvedValue({} as any);
@@ -97,13 +100,14 @@ describe("LeetCode Sync Service", () => {
 
       const result = await syncRecentSubmissions("user-1", "tourist");
 
-      expect(prismaMock.problem.create).toHaveBeenCalledWith(
+      expect(prismaMock.problem.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({
+          create: expect.objectContaining({
             userId: "user-1",
             source: "LEETCODE",
             status: "SOLVED",
             leetcodeQuestionId: 1,
+            solvedDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
           }),
         })
       );

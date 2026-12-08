@@ -8,18 +8,20 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
   getUserRoadmapWithProgress,
+  getRoadmapToday,
   scheduleRoadmapProblems,
   persistActiveRoadmap,
   type RoadmapWeeklyPlan,
 } from "@/lib/recommendations/roadmap";
 import {
-  importProblemsToCatalog,
+  importRoadmapProblems,
   type ImportBatchReport,
   type ProposedProblem,
 } from "@/lib/recommendations/roadmap-proposals";
 import { checkRoadmapRateLimit } from "@/app/api/roadmap/route";
 import { getUnsolvedCatalogForUser } from "@/lib/catalog/service";
-import { getTodayInTimezone, DEFAULT_TIMEZONE } from "@/lib/date";
+import { normalizeTitle } from "@/lib/custom-roadmap/parser";
+import { getProblemLeetCodeUrl } from "@/lib/leetcode/url";
 
 export const maxDuration = 60;
 
@@ -113,7 +115,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // 4. Batch import selected problems into shared catalog (upserted by leetcodeQuestionId)
+    // 4. Import selected problems into the user's tracker
     let importReport: ImportBatchReport = {
       imported: [],
       alreadyExisted: [],
@@ -121,23 +123,47 @@ export async function POST(req: Request) {
     };
 
     if (selectedNumbers.length > 0) {
-      importReport = await importProblemsToCatalog(selectedNumbers);
+      importReport = await importRoadmapProblems(session.user.id, selectedNumbers);
     }
 
-    // 5. Fetch user's solved problems to exclude from candidate pool
-    const solved = prisma.problem?.findMany
-      ? await prisma.problem.findMany({
-          where: { userId: session.user.id, status: "SOLVED" },
-          select: { title: true },
-        })
-      : [];
-    const solvedProblemTitles = Array.isArray(solved) ? solved.map((s) => s.title) : [];
+    const tracked = await prisma.problem.findMany({
+      where: {
+        userId: session.user.id,
+        OR: [{ status: "SOLVED" }, { leetcodeQuestionId: { in: selectedNumbers } }],
+      },
+      select: {
+        id: true, title: true, titleSlug: true, status: true,
+        difficulty: true, description: true, leetcodeQuestionId: true,
+      },
+    });
+    const solvedProblemTitles = tracked.filter((p) => p.status === "SOLVED").map((p) => p.title);
+    const proposalByNumber = new Map(
+      (customDraft.proposal?.problems ?? []).map((p) => [p.questionNumber, p])
+    );
+    const newCandidates = tracked.flatMap((problem) => {
+      if (problem.status === "SOLVED" || !problem.leetcodeQuestionId) return [];
+      const proposal = proposalByNumber.get(problem.leetcodeQuestionId);
+      return proposal ? [{
+        id: problem.id,
+        title: problem.title,
+        difficulty: problem.difficulty,
+        topicTags: [proposal.topic],
+        patternTag: "",
+        summary: problem.description,
+        leetcodeQuestionId: problem.leetcodeQuestionId,
+        url: getProblemLeetCodeUrl(problem),
+      }] : [];
+    });
 
     // 6. Complete syllabus using the enlarged catalog pool (NO LLM CALL)
     const unsolvedCatalog = await getUnsolvedCatalogForUser(session.user.id, { limit: 1000 }, 1, {
       userProblems: solvedProblemTitles.map((t) => ({ title: t, status: "SOLVED" })),
     });
-    const enlargedPool = unsolvedCatalog.problems;
+    const importedTitles = new Set(newCandidates.map((p) => normalizeTitle(p.title)));
+    const enlargedPool = [
+      ...newCandidates,
+      ...unsolvedCatalog.problems.filter((p) => !importedTitles.has(normalizeTitle(p.title))),
+    ];
 
     const { items: syllabus, limitedTopicsNote } = scheduleRoadmapProblems({
       weeklyPlan: customDraft.weeklyPlan,
@@ -147,7 +173,10 @@ export async function POST(req: Request) {
     });
 
     // 7. Persist active roadmap with scheduled items
-    const startDate = customDraft.startDate || getTodayInTimezone(DEFAULT_TIMEZONE);
+    const today = await getRoadmapToday(session.user.id);
+    const startDate = customDraft.startDate && customDraft.startDate > today
+      ? customDraft.startDate
+      : today;
     await persistActiveRoadmap({
       userId: session.user.id,
       roadmapId: draft.id,
