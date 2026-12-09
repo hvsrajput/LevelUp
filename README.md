@@ -1,21 +1,22 @@
 # LevelUp
 
-> LevelUp your DSA preparation — An interview-explainable DSA problem tracker with RAG-assisted pattern discovery, study circles, and streak analytics.
+> Track your DSA practice, follow a roadmap, and solve problems with a study group.
 
 ---
 
-## 🚀 Overview
+## Overview
 
-**LevelUp** is a full-stack DSA (Data Structures & Algorithms) tracker and study companion. Unlike passive bookmarking tools, LevelUp focuses on active recall, algorithmic pattern recognition, and peer accountability:
+**LevelUp** is a practice tracker for data structures and algorithms (DSA).
 
-- **Problem Tracking**: Full CRUD with topics, complexity tracking ($O(T)$ / $O(S)$), syntax-highlighted solutions, and test case edge cases.
-- **RAG-Assisted Pattern Grounding**: Recommends algorithmic patterns (Sliding Window, Two Pointers, Monotonic Stack, etc.), candidate approaches, and progressive hints grounded strictly on a curated knowledge base.
-- **Private Study Groups**: Create private circles with 8-character invite codes, live leaderboards, consecutive solve streaks, and shared member activity feeds.
-- **Curated Problem Catalog & Roadmaps**: 60+ canonical foundational problems, personalized week-by-week learning roadmaps, next-question recommendations with explainability, and daily challenges with spaced repetition.
+- **Problems**. Search and filter your tracker, save code and test cases, and record personal notes and complexity.
+- **Hints and recommendations**. Get suggested topics, approaches, and progressive hints based on curated DSA patterns. Use the daily question and next-problem suggestions to choose what to practice.
+- **Roadmaps**. Generate a 4-, 8-, or 12-week plan or build your own. New imports appear in **My Problems** as **Unsolved**. When an import matches an existing problem, LevelUp keeps its recorded status, notes, and submissions.
+- **Study groups**. Invite members with a join code. In **Shared Problems → Add Problems**, check problems from **My Problems** and submit them together. Selections carry across searches and pages. You can also add one LeetCode link at a time. The **Solved By** column shows members who solved each problem. Each member manages their own progress, and personal notes and submissions stay private.
+- **LeetCode**. Import by problem number, paste a supported export, or link your username to sync accepted submissions from the previous 24 hours.
 
 ---
 
-## 🏗 Architecture Diagram
+## Architecture Diagram
 
 ```mermaid
 flowchart TD
@@ -28,7 +29,7 @@ flowchart TD
   end
 
   subgraph AuthSecurity["Auth & Route Guarding"]
-    NextAuth["Auth.js v5 (OAuth & Credentials)"]
+    NextAuth["Auth.js v5 (GitHub & Google OAuth)"]
     RBAC["Server-Side RBAC (Group & Problem Ownership)"]
     ZodValidation["Zod Validation Boundary"]
   end
@@ -36,7 +37,7 @@ flowchart TD
   subgraph APIRoutes["API Route Handlers"]
     API_Problems["/api/problems & /api/problems/[id]"]
     API_Suggest["/api/problems/suggest (RAG)"]
-    API_Groups["/api/groups & /api/groups/[id]"]
+    API_Groups["/api/groups & shared-problem routes"]
     API_Roadmap["/api/roadmap & items"]
     API_Daily["/api/daily-question & /api/recommendations/next"]
     API_Catalog["/api/catalog"]
@@ -46,13 +47,13 @@ flowchart TD
     RAG_Engine["RAG Grounding & Cosine Retrieval Engine"]
     Roadmap_Engine["Curriculum Builder (Pedagogy Rules)"]
     Spaced_Repetition["Spaced Repetition & Streak Calculator"]
-    LeetCode_Engine["LeetCode Sync & Job Runner (Rate-Limited)"]
+    LeetCode_Engine["LeetCode Imports & 24-Hour Sync"]
   end
 
   subgraph DatabaseLayer["Data Persistence (PostgreSQL / Neon)"]
     PrismaORM["Prisma Client ORM"]
     DB_Problems[("Problems & Test Cases")]
-    DB_Groups[("Groups & Members")]
+    DB_Groups[("Groups, Members & Shared Problems")]
     DB_Roadmaps[("Roadmaps & Syllabus Items")]
     DB_Patterns[("Curated DSA Patterns")]
     DB_Catalog[("Seeded Problem Catalog")]
@@ -74,7 +75,7 @@ flowchart TD
 
 ---
 
-## 🛠 Tech Stack
+## Tech Stack
 
 - **Framework**: Next.js 16 (App Router, Turbopack, React 19)
 - **Language**: TypeScript 5
@@ -87,7 +88,7 @@ flowchart TD
 
 ---
 
-## 📦 Implemented Phases
+## Implemented Phases
 
 - [x] **Phase 1: Domain Models & Problem CRUD**
   - Upfront Prisma schema with `cuid()` IDs, human-friendly `shortCode` slugs, and LeetCode compatibility columns.
@@ -103,60 +104,54 @@ flowchart TD
 - [x] **Phase 4: Private Groups with Join Codes**
   - Collision-resistant 8-character invite codes (`generateJoinCode()`).
   - Server-side RBAC protecting group data.
-  - Real-time leaderboard with daily practice streaks and chronological member activity feed.
+  - Leaderboard, practice streaks, and member activity feed.
+  - Bulk problem sharing with duplicate detection and per-member solve status.
 - [x] **Phase 5: Problem Catalog, Roadmap Generator & Spaced Repetition**
-  - Seeded catalog of 63 foundational problems with topic and difficulty filters.
+  - Seeded catalog with topic and difficulty filters.
   - Customizable 4, 8, or 12-week roadmap generator with concept progress tracking.
-  - Next-question recommendation engine with explicit explainability.
-  - Daily challenge generator with spaced repetition revisits (~7, 14, 21-day cycles).
+  - Next-question recommendations and daily practice.
 - [x] **Phase 6: Tests, CI & Deployment**
   - Automated GitHub Actions CI workflow running lint, typecheck, tests, and production build.
-  - 100% route integration test coverage across all major endpoints.
-  - Vercel deployment configuration with automated `prisma generate` postinstall hooks.
+  - Vercel builds regenerate the Prisma client before compiling the app.
 - [x] **Phase 7: LeetCode Integration**
   - Isolated client architecture with `ILeetCodeClient` interface and deterministic `MockLeetCodeClient` for offline/test environments.
-  - AES-256-GCM authenticated encryption for sensitive credentials (`encryptCredential` / `decryptCredential`).
-  - Single problem import by official LeetCode question number (e.g. #1 Two Sum, #200 Number of Islands).
-  - 24-hour sync for accepted submissions strictly deduplicated by `leetcodeQuestionId`.
-  - Asynchronous background bulk import job manager with exponential backoff retries and rate limiting.
-  - Interactive multi-tab sync modal with real-time job progress polling.
+  - Single and batch import by LeetCode question number.
+  - 24-hour sync records accepted submissions as solved and reuses matching tracker entries.
 
 ---
 
-## ⚠️ LeetCode Integration & Terms of Service Notice
+## LeetCode Integration
 
-> **Important**: LeetCode does not provide an official, sanctioned public REST API. LevelUp interfaces with public GraphQL queries (`https://leetcode.com/graphql`) strictly for personal problem tracking and synchronization of user submissions.
-> 
-> - **Zero judge/code execution**: LevelUp is a personal tracker and learning companion, not a competitive programming judge.
-> - **Rate limiting & backoff**: Bulk operations are intentionally throttled and implement exponential backoff to avoid overloading external servers.
-> - **Credential security**: Any optional session tokens or cookies are encrypted at rest using AES-256-GCM.
-> - **Mock mode**: Offline development and test suites run entirely against `MockLeetCodeClient` without making external network calls.
+LevelUp uses public LeetCode GraphQL queries for problem metadata and accepted submissions. It stores your solutions and examples for review. Run code and submit it for judging on LeetCode. Set `MOCK_LEETCODE=true` to use fixture data for local LeetCode development.
 
 ---
 
-## ⚙️ Getting Started
+## Getting Started
 
 ### 1. Prerequisites
 - Node.js 20+
-- PostgreSQL database (e.g. Neon, Supabase, or local Postgres)
+- PostgreSQL with the pgvector extension
 
 ### 2. Environment Variables
-Create a `.env` file in the root directory:
+Copy `.env.example` to `.env` and fill in the database, authentication, and OAuth settings.
 
 ```env
 # Database (PostgreSQL with pgvector)
 DATABASE_URL="postgresql://user:password@localhost:5432/levelup?schema=public"
 
 # Auth.js / NextAuth
-AUTH_SECRET="your-auth-secret-generate-with-openssl-rand-hex-32"
-NEXTAUTH_URL="http://localhost:3000"
+AUTH_SECRET="generate-with-openssl-rand-hex-32"
+AUTH_URL="http://localhost:3000"
+GITHUB_CLIENT_ID=""
+GITHUB_CLIENT_SECRET=""
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
 
-# Optional: LLM API key for live generative expansions (falls back to deterministic grounded synthesis)
+# Optional keys for roadmap generation
 GEMINI_API_KEY=""
+OPENAI_API_KEY=""
 
-# Optional: Kill switch for automatic/background LeetCode top-ups (default: false)
-# When set to true, weekly-catalog top-up skips LeetCode completely with zero network calls.
-# User-initiated LeetCode features (Import by #, 24h sync, paste import) remain functional.
+# Optional: Disable automatic LeetCode catalog top-ups
 DISABLE_LEETCODE_TOPUP="false"
 ```
 
@@ -171,7 +166,7 @@ npx prisma migrate dev
 # Seed the curated DSA patterns knowledge base
 npm run seed:patterns
 
-# Seed the curated problem catalog (~63 canonical problems)
+# Seed the curated problem catalog
 npm run seed:catalog
 ```
 
@@ -180,22 +175,20 @@ npm run seed:catalog
 # Start local development server
 npm run dev
 
-# Run unit and integration tests (100+ tests across all routes)
+# Run unit and route tests
 npm test
 
 # Run ESLint & TypeScript verification
 npm run lint
+npm run typecheck
 npm run build
 ```
 
 ---
 
-## 🚀 Deployment (Vercel)
+## Deployment (Vercel)
 
-1. Push your repository to GitHub.
-2. Import the project into **Vercel**.
-3. Configure Environment Variables in the Vercel Project Settings:
-   - `DATABASE_URL`: Your PostgreSQL connection string.
-   - `AUTH_SECRET`: A secure 32-character hex secret (`openssl rand -hex 32`).
-   - `NEXTAUTH_URL`: Your production Vercel URL (e.g. `https://levelup.vercel.app`).
-4. Vercel will automatically run `prisma generate && next build` using the configured build settings.
+1. Connect the GitHub repository to Vercel.
+2. In Vercel, configure `DATABASE_URL`, `AUTH_SECRET` (generate it with `openssl rand -hex 32`), and `AUTH_URL` for your production domain. Set the client ID and secret for each sign-in provider you enable.
+3. Apply pending schema migrations before deploying code that depends on them. For databases managed by Prisma Migrate, run `npx prisma migrate deploy` against the production database. Baseline any existing database without migration history before using that command.
+4. Vercel runs `prisma generate && next build`. After deploying, check sign-in, My Problems, and Shared Problems on the production site.

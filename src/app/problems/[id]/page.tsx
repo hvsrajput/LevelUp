@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { CodeEditor } from "@/components/code-editor";
 import { CodeViewer } from "@/components/code-viewer";
+import { ProblemDetailSkeleton } from "@/components/loading-skeletons";
 import { SubmissionHistory, type SubmissionItem } from "@/components/submission-history";
 import { ExamplesViewer, type TestCaseItem } from "@/components/test-case-runner";
 import { formatDate, cn } from "@/lib/utils";
@@ -180,12 +181,8 @@ function ProblemDetailContent({
     }
   }
 
-  if (isLoading) {
-    return (
-      <div role="status" className="flex items-center justify-center py-24"><span className="sr-only">Loading…</span>
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+  if (isLoading && problem?.id !== id && problem?.shortCode !== id) {
+    return <ProblemDetailSkeleton />;
   }
 
   if (error || !problem) {
@@ -612,11 +609,7 @@ export default function ProblemDetailPage({
 }) {
   return (
     <Suspense
-      fallback={
-        <div role="status" className="flex items-center justify-center py-24"><span className="sr-only">Loading…</span>
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
-      }
+      fallback={<ProblemDetailSkeleton />}
     >
       <ProblemDetailContent params={params} />
     </Suspense>

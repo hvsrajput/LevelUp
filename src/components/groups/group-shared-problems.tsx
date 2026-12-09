@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SharedProblemsSkeleton } from "@/components/loading-skeletons";
 import { formatNumber } from "@/lib/display-format";
 import type { SharedProblemRow } from "@/lib/groups/shared-problems";
 import { GroupAddProblem } from "./group-add-problem";
@@ -41,7 +41,10 @@ export function GroupSharedProblems({ groupId, onSolved }: { groupId: string; on
       try {
         const response = await fetch(`${endpoint}?page=${page}`, { signal: controller.signal });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? "Could not load shared problems.");
+        if (!response.ok) {
+          if (!controller.signal.aborted && [401, 403, 404].includes(response.status)) setData(undefined);
+          throw new Error(result.error ?? "Could not load shared problems.");
+        }
         if (!controller.signal.aborted) {
           setData({ ...result, page });
           setLoadError("");
@@ -90,9 +93,9 @@ export function GroupSharedProblems({ groupId, onSolved }: { groupId: string; on
     <Card className="gap-0 rounded-xl p-0 shadow-xs">
       <CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
         <CardTitle id="group-shared-problems-heading" className="text-lg font-semibold">Shared Problems</CardTitle>
-        <GroupAddProblem endpoint={endpoint} onAdded={(added) => {
-          setPage(1);
-          setMessage(added ? "Problem added to the group." : "This problem is already shared in the group.");
+        <GroupAddProblem endpoint={endpoint} onAdded={(summary, added) => {
+          if (added) setPage(1);
+          setMessage(summary);
           loadAgain();
         }} />
       </CardHeader>
@@ -104,8 +107,9 @@ export function GroupSharedProblems({ groupId, onSolved }: { groupId: string; on
             <p role="alert" className="text-sm text-destructive">{loadError}</p>
             <Button type="button" variant="outline" size="sm" onClick={loadAgain}>Retry Loading Shared Problems</Button>
           </div>
-        ) : !current ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="size-4 animate-spin" /> Loading shared problems…</p>
+        ) : null}
+        {!current ? (
+          !loadError && <SharedProblemsSkeleton />
         ) : current.problems.length === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">No shared problems yet. Add one for your group to practice.</p>
         ) : (

@@ -64,7 +64,7 @@ export function ProgressSnapshotCard() {
   if (isLoading) {
     return (
       <Card className="p-5 rounded-xl border border-border/70 bg-card">
-        <div role="status" className="flex animate-pulse items-center gap-4">
+        <div role="status" className="flex motion-safe:animate-pulse items-center gap-4">
           <span className="sr-only">Loading progress snapshot…</span>
           <div className="h-10 w-10 rounded-lg bg-tint" />
           <div className="space-y-2 flex-1">

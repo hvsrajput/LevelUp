@@ -290,7 +290,7 @@ export default function GroupsPage() {
         {isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((i) => (
-              <Card key={i} className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs animate-pulse">
+              <Card key={i} className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs motion-safe:animate-pulse">
                 <div className="h-6 w-1/2 rounded-md bg-tint mb-3" />
                 <div className="h-20 w-full rounded-lg bg-tint" />
               </Card>

@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef } from "react";
 import { useEffect } from "react";
 import { useUrlValue } from "@/lib/use-url-value";
+import { LoadingSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { confirmDiscardChanges, useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { useRouter } from "next/navigation";
 import {
@@ -421,7 +422,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
       </DialogTrigger>
 
       <DialogContent size="lg" className="rounded-2xl border-border/70">
-        <p role="status" className="sr-only">{linkSuccess || confirmSuccess || (hasCopiedScript ? "Script copied." : sync24hResult ? `${sync24hResult.syncedCount} problems synced.` : summaryLine || (isLoadingAccount ? "Checking account status…" : ""))}</p>
+        <p role="status" className="sr-only">{linkSuccess || confirmSuccess || (hasCopiedScript ? "Script copied." : sync24hResult ? `${sync24hResult.syncedCount} problems synced.` : summaryLine)}</p>
         <DialogHeader>
           <DialogTitle className="text-lg font-bold tracking-tight text-foreground">LeetCode Integration</DialogTitle>
           <DialogDescription className="text-xs text-secondary mt-1">
@@ -487,9 +488,13 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
         {tab === "link" && (
           <div className="space-y-4 py-2">
             {isLoadingAccount ? (
-              <div className="flex items-center justify-center py-8 text-secondary text-xs">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin text-accent-orange" /> Checking account status…
-              </div>
+              <LoadingSkeleton label="Checking account status…" className="space-y-4">
+                <div className="flex justify-between gap-3 rounded-xl border bg-tint/60 p-3.5">
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-5 w-24" />
+                </div>
+                <Skeleton className="h-9 w-full max-w-sm" />
+              </LoadingSkeleton>
             ) : (
               <>
                 <div className="rounded-xl bg-tint/60 p-3.5 border border-border/70">

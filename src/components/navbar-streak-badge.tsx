@@ -58,7 +58,7 @@ export function NavbarStreakBadge() {
   if (isLoading) {
     return (
       <div
-        className="flex h-7 items-center gap-1.5 rounded-full bg-tint px-3 py-1 text-xs animate-pulse"
+        className="flex h-7 items-center gap-1.5 rounded-full bg-tint px-3 py-1 text-xs motion-safe:animate-pulse"
         role="status"
       >
         <span className="sr-only">Loading practice streak…</span>

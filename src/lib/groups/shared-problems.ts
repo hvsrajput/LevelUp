@@ -4,6 +4,7 @@ import { getTodayInTimezone, sanitizeTimezone } from "@/lib/date";
 import { getLeetCodeClient } from "@/lib/leetcode/client";
 import { getProblemLeetCodeUrl, safeLeetCodeUrl } from "@/lib/leetcode/url";
 import { generateShortCode } from "@/lib/utils";
+import type { GroupShareResult } from "./bulk-sharing";
 
 export type ShareProblemInput = { problemId: string } | { url: string };
 
@@ -100,13 +101,21 @@ async function shareableProblem(userId: string, input: ShareProblemInput): Promi
     select: personalSelect,
   });
   if (!problem) throw new SharedProblemError("Choose a problem from your tracker.", 404);
+  return shareableTrackerProblem(problem);
+}
 
+async function shareableTrackerProblem(
+  problem: PersonalProblem,
+  catalogByNumber?: ReadonlyMap<number, { id: string; slug: string | null }>,
+): Promise<ShareableProblem> {
   const slug = problem.titleSlug?.toLowerCase().trim();
   if (problem.leetcodeQuestionId) {
-    const catalog = await prisma.catalogProblem.findUnique({
-      where: { leetcodeQuestionId: problem.leetcodeQuestionId },
-      select: { id: true, slug: true },
-    });
+    const catalog = catalogByNumber
+      ? catalogByNumber.get(problem.leetcodeQuestionId)
+      : await prisma.catalogProblem.findUnique({
+          where: { leetcodeQuestionId: problem.leetcodeQuestionId },
+          select: { id: true, slug: true },
+        });
     return {
       identity: `leetcode:${problem.leetcodeQuestionId}`,
       title: problem.title,
@@ -239,6 +248,64 @@ export async function addSharedProblem(groupId: string, userId: string, input: S
     });
     return { added: count > 0 };
   });
+}
+
+export async function addSharedProblems(groupId: string, userId: string, problemIds: string[]): Promise<GroupShareResult[]> {
+  await requireMembership(prisma, groupId, userId);
+  const ids = [...new Set(problemIds)];
+  const personal = await prisma.problem.findMany({
+    where: { userId, id: { in: ids } },
+    select: personalSelect,
+  });
+  const personalById = new Map(personal.map((problem) => [problem.id, problem]));
+  const numbers = personal.flatMap(({ leetcodeQuestionId }) => leetcodeQuestionId ? [leetcodeQuestionId] : []);
+  const catalogs = numbers.length
+    ? await prisma.catalogProblem.findMany({
+        where: { leetcodeQuestionId: { in: numbers } },
+        select: { id: true, slug: true, leetcodeQuestionId: true },
+      })
+    : [];
+  const catalogByNumber = new Map(catalogs.flatMap((catalog) =>
+    catalog.leetcodeQuestionId ? [[catalog.leetcodeQuestionId, catalog] as const] : []));
+
+  const results: Array<{ problemId: string; problem: ShareableProblem } | Extract<GroupShareResult, { status: "failed" }>> = [];
+  // Limit simultaneous upstream lookups when older LeetCode records only have a slug.
+  for (let offset = 0; offset < ids.length; offset += 5) {
+    const batch = await Promise.all(ids.slice(offset, offset + 5).map(async (problemId) => {
+      const problem = personalById.get(problemId);
+      if (!problem) return { problemId, status: "failed" as const, reason: "This problem is unavailable in your tracker." };
+      try {
+        return { problemId, problem: await shareableTrackerProblem(problem, catalogByNumber) };
+      } catch (error) {
+        if (!(error instanceof SharedProblemError)) console.error("Could not resolve a selected group problem", error);
+        return {
+          problemId,
+          status: "failed" as const,
+          reason: error instanceof SharedProblemError ? error.message : "Could not resolve this problem. Try again.",
+        };
+      }
+    }));
+    results.push(...batch);
+  }
+
+  const unique = new Map<string, ShareableProblem>();
+  for (const entry of results) {
+    if ("problem" in entry && !unique.has(entry.problem.identity)) unique.set(entry.problem.identity, entry.problem);
+  }
+  const added = await prisma.$transaction(async (tx) => {
+    await requireMembership(tx, groupId, userId);
+    if (unique.size === 0) return new Set<string>();
+    const inserted = await tx.groupProblem.createManyAndReturn({
+      data: [...unique.values()].map((problem) => ({ groupId, addedById: userId, ...problem })),
+      skipDuplicates: true,
+      select: { identity: true },
+    });
+    return new Set(inserted.map(({ identity }) => identity));
+  });
+
+  return results.map((entry) => "problem" in entry
+    ? { problemId: entry.problemId, status: added.delete(entry.problem.identity) ? "added" : "alreadyShared" }
+    : entry);
 }
 
 export function solveSharedProblem(groupId: string, groupProblemId: string, userId: string) {

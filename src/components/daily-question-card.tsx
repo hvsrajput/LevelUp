@@ -64,7 +64,7 @@ export function DailyQuestionCard() {
 
   if (isLoading) {
     return (
-      <Card className="rounded-xl border border-border/70 bg-card p-5 animate-pulse" role="status">
+      <Card className="rounded-xl border border-border/70 bg-card p-5 motion-safe:animate-pulse" role="status">
         <span className="sr-only">Loading daily challenge…</span>
         <div className="h-9 w-1/3 rounded-lg bg-tint mb-3" />
         <div className="h-20 w-full rounded-lg bg-tint" />

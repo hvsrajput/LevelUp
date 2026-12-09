@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Wand2, Check, Loader2 } from "lucide-react";
+import { LoadingSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { isValidIanaTimezone, DEFAULT_TIMEZONE } from "@/lib/date";
 
 const COMMON_TIMEZONES = [
@@ -137,46 +138,61 @@ export function TimezoneSettingsDialog({
         </DialogHeader>
 
         <DialogBody className="space-y-4 py-4 min-w-0">
-          <p role="status" className="sr-only">{isLoading ? "Loading timezone…" : savedSuccess ? "Timezone saved." : ""}</p>
+          <p role="status" className="sr-only">{savedSuccess ? "Timezone saved." : ""}</p>
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-          <div className="space-y-1.5 min-w-0">
-            <Label htmlFor="tz-select" className="text-xs font-semibold text-foreground">Current Timezone</Label>
-            <Select
-              value={selectedTz}
-              onValueChange={(val) => {
-                if (val) setSelectedTz(val);
-              }}
-              disabled={isLoading || isPending}
-            >
-              <SelectTrigger id="tz-select" className="h-9 bg-tint/50 border border-border/60 rounded-lg text-xs focus-visible:border-foreground/60">
-                <SelectValue placeholder="E.g., UTC…" />
-              </SelectTrigger>
-              <SelectContent className="max-h-60 rounded-xl border border-border/70">
-                {!COMMON_TIMEZONES.includes(selectedTz) && (
-                  <SelectItem value={selectedTz}>{selectedTz} (Custom)</SelectItem>
-                )}
-                {COMMON_TIMEZONES.map((tz) => (
-                  <SelectItem key={tz} value={tz}>
-                    <span translate="no">{tz}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {isLoading ? (
+            <LoadingSkeleton label="Loading timezone…" className="space-y-4">
+              <div className="space-y-2">
+                <Skeleton className="h-3 w-28" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-3 w-32" />
+                <Skeleton className="h-8 w-24" />
+              </div>
+            </LoadingSkeleton>
+          ) : (
+            <>
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="tz-select" className="text-xs font-semibold text-foreground">Current Timezone</Label>
+                <Select
+                  value={selectedTz}
+                  onValueChange={(val) => {
+                    if (val) setSelectedTz(val);
+                  }}
+                  disabled={isLoading || isPending}
+                >
+                  <SelectTrigger id="tz-select" className="h-9 bg-tint/50 border border-border/60 rounded-lg text-xs focus-visible:border-foreground/60">
+                    <SelectValue placeholder="E.g., UTC…" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60 rounded-xl border border-border/70">
+                    {!COMMON_TIMEZONES.includes(selectedTz) && (
+                      <SelectItem value={selectedTz}>{selectedTz} (Custom)</SelectItem>
+                    )}
+                    {COMMON_TIMEZONES.map((tz) => (
+                      <SelectItem key={tz} value={tz}>
+                        <span translate="no">{tz}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <div className="flex items-center justify-between text-xs text-secondary pt-1 min-w-0">
-            <span className="font-medium">Detected browser timezone</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleDetectBrowser}
-              className="h-8 text-xs gap-1.5 rounded-lg bg-card border-border/70 font-semibold hover:bg-tint"
-            >
-              <Wand2 className="h-3.5 w-3.5 text-secondary" />
-              Auto-detect
-            </Button>
-          </div>
+              <div className="flex items-center justify-between text-xs text-secondary pt-1 min-w-0">
+                <span className="font-medium">Detected browser timezone</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleDetectBrowser}
+                  className="h-8 text-xs gap-1.5 rounded-lg bg-card border-border/70 font-semibold hover:bg-tint"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-secondary" />
+                  Auto-detect
+                </Button>
+              </div>
+            </>
+          )}
         </DialogBody>
 
         <DialogFooter className="flex items-center justify-between sm:justify-between gap-2">

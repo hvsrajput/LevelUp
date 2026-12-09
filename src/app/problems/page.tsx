@@ -18,6 +18,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ProblemCard } from "@/components/problem-card";
+import { ProblemCardGridSkeleton, ProblemsPageSkeleton } from "@/components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { DailyQuestionCard } from "@/components/daily-question-card";
 import { NextQuestionCard } from "@/components/next-question-card";
 import { ProgressSnapshotCard } from "@/components/progress-snapshot-card";
@@ -26,7 +28,6 @@ import { LeetCodeImportDialog } from "@/components/leetcode/leetcode-import-dial
 import {
   Plus,
   Search,
-  Loader2,
   X,
   FilterX,
   SlidersHorizontal,
@@ -86,16 +87,19 @@ function ProblemsPageContent() {
   const sortOption = sortBy.includes("_") ? sortBy : `${sortBy}_${sortOrder}`;
   const requestedPage = Number(searchParams.get("page"));
   const page = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
+  const filterKey = JSON.stringify([search, difficulty, status, topic, page, sortOption, timeframe]);
 
   const [draftSearch, setDraftSearch] = useState({ value: search, from: search });
   const searchInput = draftSearch.from === search ? draftSearch.value : search;
   const setSearchInput = (value: string) => setDraftSearch({ value, from: search });
-  const [problems, setProblems] = useState<Problem[]>([]);
   const [topics, setTopics] = useState<TopicOption[]>([]);
-  const [pagination, setPagination] = useState({ page, limit: 20, total: 0, totalPages: 0 });
+  const [result, setResult] = useState<{ key: string; data: PaginatedResponse }>();
   const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
+  const [error, setError] = useState<{ key: string; message: string }>();
   const [refreshKey, setRefreshKey] = useState(0);
+  const current = result?.key === filterKey ? result.data : undefined;
+  const loadError = error?.key === filterKey ? error.message : "";
+  const pagination = current?.pagination ?? { page, limit: 20, total: 0, totalPages: 0 };
 
   function filterHref(values: Record<string, string | null>, requested = 1) {
     const next = new URLSearchParams(queryString);
@@ -158,16 +162,17 @@ function ProblemsPageContent() {
 
     async function load() {
       setIsLoading(true);
-      setLoadError("");
+      setError(undefined);
       try {
         const res = await fetch(`/api/problems?${query}`, { signal: controller.signal });
         if (!res.ok) throw new Error("Problems could not be loaded. Try again.");
         const data: PaginatedResponse = await res.json();
         if (controller.signal.aborted) return;
-        setProblems(data.data);
-        setPagination(data.pagination);
+        setResult({ key: filterKey, data });
       } catch {
-        if (!controller.signal.aborted) setLoadError("Problems could not be loaded. Try again.");
+        if (!controller.signal.aborted) {
+          setError({ key: filterKey, message: "Problems could not be loaded. Try again." });
+        }
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
@@ -175,7 +180,7 @@ function ProblemsPageContent() {
 
     void load();
     return () => controller.abort();
-  }, [search, difficulty, status, topic, page, sortOption, timeframe, refreshKey]);
+  }, [search, difficulty, status, topic, page, sortOption, timeframe, filterKey, refreshKey]);
 
   const hasActiveFilters = search !== "" || difficulty !== "all" || status !== "all" ||
     timeframe !== "all" || topic !== "all" || sortOption !== "createdAt_desc";
@@ -186,9 +191,11 @@ function ProblemsPageContent() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">My Problems</h1>
-          <p className="mt-0.5 text-xs font-medium text-secondary">
-            <span className="tabular-nums">{pagination.total}</span> problem{pagination.total !== 1 ? "s" : ""} tracked
-          </p>
+          {current ? (
+            <p className="mt-0.5 text-xs font-medium text-secondary">
+              <span className="tabular-nums">{pagination.total}</span> problem{pagination.total !== 1 ? "s" : ""} tracked
+            </p>
+          ) : !loadError && <Skeleton className="mt-1 h-3 w-24" />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <LeetCodeImportDialog onImportComplete={() => setRefreshKey((k) => k + 1)} />
@@ -387,17 +394,18 @@ function ProblemsPageContent() {
       </div>
 
       {/* Problem List */}
-      <p role="status" className="sr-only">{isLoading ? "Loading problems…" : loadError || `${pagination.total} problems found`}</p>
-      {isLoading ? (
-        <div role="status" className="flex items-center justify-center py-20"><span className="sr-only">Loading…</span>
-          <Loader2 className="h-8 w-8 animate-spin text-accent-orange" />
-        </div>
-      ) : loadError ? (
+      <p role="status" className="sr-only">
+        {loadError ? "" : !current ? "Loading problems…" : isLoading ? "Refreshing problems…" : `${pagination.total} problems found`}
+      </p>
+      {loadError && (
         <div className="space-y-3 rounded-xl border bg-card p-6">
-          <p>{loadError}</p>
+          <p role="alert">{loadError}</p>
           <Button type="button" onClick={() => setRefreshKey((key) => key + 1)}>Retry Loading Problems</Button>
         </div>
-      ) : problems.length === 0 ? (
+      )}
+      {!current ? (
+        !loadError && <ProblemCardGridSkeleton />
+      ) : current.data.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-card p-10 text-center">
           <p className="mb-4 text-sm font-medium text-secondary">
             {hasActiveFilters
@@ -419,7 +427,7 @@ function ProblemsPageContent() {
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-            {problems.map((problem) => (
+            {current.data.map((problem) => (
               <ProblemCard key={problem.id} problem={problem} />
             ))}
           </div>
@@ -454,14 +462,7 @@ function ProblemsPageContent() {
 
 export default function ProblemsPage() {
   return (
-    <Suspense
-      fallback={
-        <div role="status" className="flex items-center justify-center py-24">
-          <span className="sr-only">Loading problems…</span>
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
-      }
-    >
+    <Suspense fallback={<ProblemsPageSkeleton />}>
       <ProblemsPageContent />
     </Suspense>
   );

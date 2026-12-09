@@ -89,7 +89,7 @@ export function Navbar() {
             {session?.user && <NavbarStreakBadge />}
 
             {status === "loading" ? (
-              <div className="h-8 w-8 animate-pulse rounded-full bg-tint" />
+              <div className="h-8 w-8 motion-safe:animate-pulse rounded-full bg-tint" />
             ) : session?.user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger aria-label="Account and Navigation" className="relative h-8.5 w-8.5 rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex items-center justify-center ring-2 ring-primary/20 hover:ring-primary/40 transition-shadow">

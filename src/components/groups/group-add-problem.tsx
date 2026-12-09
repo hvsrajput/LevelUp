@@ -5,6 +5,8 @@ import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LoadingSkeleton, Skeleton } from "@/components/ui/skeleton";
+import { MAX_GROUP_PROBLEMS_PER_BATCH, type GroupShareResult } from "@/lib/groups/bulk-sharing";
 import {
   Dialog,
   DialogBody,
@@ -22,13 +24,13 @@ const trackerPageSize = 12;
 
 export function GroupAddProblem({ endpoint, onAdded }: {
   endpoint: string;
-  onAdded: (added: boolean) => void;
+  onAdded: (message: string, added: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"tracker" | "link">("tracker");
   const [search, setSearch] = useState("");
   const [url, setUrl] = useState("");
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(() => new Map<string, string>());
   const [choices, setChoices] = useState<TrackerProblem[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
@@ -37,6 +39,7 @@ export function GroupAddProblem({ endpoint, onAdded }: {
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [failures, setFailures] = useState<Array<{ title: string; reason: string }>>([]);
 
   useEffect(() => {
     if (!open || mode !== "tracker") return;
@@ -77,10 +80,11 @@ export function GroupAddProblem({ endpoint, onAdded }: {
       setMode("tracker");
       setSearch("");
       setUrl("");
-      setSelected("");
+      setSelected(new Map());
       setPage(1);
       setLoadError("");
       setSaveError("");
+      setFailures([]);
       setIsLoading(true);
     }
   }
@@ -88,15 +92,16 @@ export function GroupAddProblem({ endpoint, onAdded }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isSaving) return;
-    if (mode === "tracker" && !selected) {
-      setSaveError("Choose a problem from the list.");
+    if (mode === "tracker" && selected.size === 0) {
+      setSaveError("Choose at least one problem from the list.");
       document.getElementById("group-problem-search")?.focus();
       return;
     }
     setSaveError("");
+    setFailures([]);
     setIsSaving(true);
     try {
-      const input = mode === "tracker" ? { problemId: selected } : { url: url.trim() };
+      const input = mode === "tracker" ? { problemIds: [...selected.keys()] } : { url: url.trim() };
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -104,8 +109,28 @@ export function GroupAddProblem({ endpoint, onAdded }: {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Could not add the problem. Try again.");
-      setOpen(false);
-      onAdded(result.added);
+      if (mode === "link") {
+        setOpen(false);
+        onAdded(result.added ? "Problem added to the group." : "This problem is already shared in the group.", result.added);
+        return;
+      }
+      const results: GroupShareResult[] = result.results;
+      const failed = results.filter((entry) => entry.status === "failed");
+      const added = results.filter((entry) => entry.status === "added").length;
+      const alreadyShared = results.length - failed.length - added;
+      const summary = [
+        added ? `${added} added` : "",
+        alreadyShared ? `${alreadyShared} already shared` : "",
+        failed.length ? `${failed.length} could not be added` : "",
+      ].filter(Boolean).join(", ") + ".";
+      if (failed.length > 0) {
+        setSelected(new Map(failed.map(({ problemId }) => [problemId, selected.get(problemId) ?? "Selected problem"])));
+        setFailures(failed.map(({ problemId, reason }) => ({ title: selected.get(problemId) ?? "Selected problem", reason })));
+        setSaveError(summary + " Retry the remaining selections.");
+      } else {
+        setOpen(false);
+      }
+      onAdded(summary, added > 0);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not add the problem. Try again.");
     } finally {
@@ -113,15 +138,27 @@ export function GroupAddProblem({ endpoint, onAdded }: {
     }
   }
 
+  function toggleProblem(problem: TrackerProblem, checked: boolean) {
+    setSelected((current) => {
+      if (checked && current.size >= MAX_GROUP_PROBLEMS_PER_BATCH) return current;
+      const next = new Map(current);
+      if (checked) next.set(problem.id, problem.title);
+      else next.delete(problem.id);
+      return next;
+    });
+    setSaveError("");
+    setFailures([]);
+  }
+
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
-        <Button type="button"><Plus aria-hidden="true" className="size-4" /> Add Problem</Button>
+        <Button type="button"><Plus aria-hidden="true" className="size-4" /> Add Problems</Button>
       </DialogTrigger>
       <DialogContent size="sm" showCloseButton={!isSaving}>
         <DialogHeader>
-          <DialogTitle>Add a Shared Problem</DialogTitle>
-          <DialogDescription>Choose a problem from your tracker or paste a LeetCode link.</DialogDescription>
+          <DialogTitle>Add Shared Problems</DialogTitle>
+          <DialogDescription>Choose problems from your tracker or paste a LeetCode link.</DialogDescription>
         </DialogHeader>
         <form className="flex min-h-0 flex-col" onSubmit={submit}>
           <DialogBody className="space-y-4">
@@ -147,7 +184,6 @@ export function GroupAddProblem({ endpoint, onAdded }: {
                     disabled={isSaving}
                     onChange={(event) => {
                       setSearch(event.target.value);
-                      setSelected("");
                       setPage(1);
                       setIsLoading(true);
                       setSaveError("");
@@ -155,8 +191,28 @@ export function GroupAddProblem({ endpoint, onAdded }: {
                     onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
                   />
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {selected.size} of {MAX_GROUP_PROBLEMS_PER_BATCH} selected
+                  </p>
+                  {selected.size > 0 && (
+                    <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={() => {
+                      setSelected(new Map());
+                      setSaveError("");
+                      setFailures([]);
+                    }}>Clear Selection</Button>
+                  )}
+                </div>
                 {isLoading ? (
-                  <p role="status" className="text-muted-foreground">Loading your problems…</p>
+                  <LoadingSkeleton label="Loading your problems…" className="divide-y divide-border rounded-lg border">
+                    {Array.from({ length: 4 }, (_, index) => (
+                      <div key={index} className="flex items-center gap-3 p-3">
+                        <Skeleton className="size-4 shrink-0" />
+                        <Skeleton className="h-4 w-2/5" />
+                        <Skeleton className="ml-auto h-3 w-12 shrink-0" />
+                      </div>
+                    ))}
+                  </LoadingSkeleton>
                 ) : loadError ? (
                   <div className="space-y-2">
                     <p role="alert" className="text-destructive">{loadError}</p>
@@ -168,12 +224,13 @@ export function GroupAddProblem({ endpoint, onAdded }: {
                     {choices.map((problem) => (
                       <label key={problem.id} className="flex cursor-pointer items-center gap-2 p-3 hover:bg-tint">
                         <input
-                          type="radio"
+                          type="checkbox"
                           name="tracker-problem"
                           className="shrink-0 accent-primary"
-                          checked={selected === problem.id}
+                          checked={selected.has(problem.id)}
+                          disabled={!selected.has(problem.id) && selected.size >= MAX_GROUP_PROBLEMS_PER_BATCH}
                           value={problem.id}
-                          onChange={() => { setSelected(problem.id); setSaveError(""); }}
+                          onChange={(event) => toggleProblem(problem, event.target.checked)}
                         />
                         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{problem.title}</span>
                         <span className="text-xs text-muted-foreground capitalize">{problem.difficulty.toLowerCase()}</span>
@@ -187,9 +244,9 @@ export function GroupAddProblem({ endpoint, onAdded }: {
                 )}
                 {!isLoading && !loadError && totalPages > 1 && (
                   <nav aria-label="My Problems Pages" className="flex flex-wrap items-center justify-between gap-2">
-                    <Button type="button" size="sm" variant="outline" disabled={page === 1 || isSaving} onClick={() => { setPage((value) => value - 1); setSelected(""); setIsLoading(true); }}>Previous</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={page === 1 || isSaving} onClick={() => { setPage((value) => value - 1); setIsLoading(true); }}>Previous</Button>
                     <span className="text-sm text-muted-foreground">Page {page} of {totalPages}</span>
-                    <Button type="button" size="sm" variant="outline" disabled={page >= totalPages || isSaving} onClick={() => { setPage((value) => value + 1); setSelected(""); setIsLoading(true); }}>Next</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={page >= totalPages || isSaving} onClick={() => { setPage((value) => value + 1); setIsLoading(true); }}>Next</Button>
                   </nav>
                 )}
               </>
@@ -212,13 +269,22 @@ export function GroupAddProblem({ endpoint, onAdded }: {
                 />
               </div>
             )}
-            {saveError && <p id="group-add-problem-error" role="alert" className="text-destructive">{saveError}</p>}
+            {saveError && (
+              <div id="group-add-problem-error" role="alert" className="space-y-2 text-destructive">
+                <p>{saveError}</p>
+                {failures.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+                    {failures.map(({ title, reason }, index) => <li key={index}><strong>{title}</strong> — {reason}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
           </DialogBody>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" disabled={isSaving} />}>Cancel</DialogClose>
             <Button type="submit" disabled={isSaving}>
               {isSaving && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
-              {isSaving ? "Adding Problem…" : "Add Problem"}
+              {isSaving ? "Adding…" : mode === "tracker" ? "Add Problems" : "Add Problem"}
             </Button>
           </DialogFooter>
         </form>

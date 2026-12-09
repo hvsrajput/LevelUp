@@ -184,10 +184,10 @@ function CatalogContent() {
         <div className="space-y-6">
           {[1, 2, 3].map((section) => (
             <div key={section} className="space-y-3">
-              <div className="h-5 w-40 rounded-md bg-tint animate-pulse" />
+              <div className="h-5 w-40 rounded-md bg-tint motion-safe:animate-pulse" />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {[1, 2, 3, 4].map((i) => (
-                  <Card key={i} className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs animate-pulse">
+                  <Card key={i} className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs motion-safe:animate-pulse">
                     <div className="h-5 w-2/3 rounded-md bg-tint mb-3" />
                     <div className="h-16 w-full rounded-lg bg-tint" />
                   </Card>

@@ -41,7 +41,6 @@ import {
   Circle,
   RefreshCw,
   Plus,
-  Loader2,
   AlertTriangle,
   Sparkles,
   FileEdit,
@@ -50,6 +49,7 @@ import {
 } from "lucide-react";
 import { formatDays, formatNumber, formatPercent } from "@/lib/display-format";
 import { useUrlValue } from "@/lib/use-url-value";
+import { RoadmapSkeleton } from "@/components/loading-skeletons";
 import { formatDateDisplay } from "@/lib/date";
 import { safeLeetCodeUrl } from "@/lib/leetcode/url";
 import type { RoadmapProblemStatus, UserRoadmapData } from "@/lib/recommendations/roadmap";
@@ -223,12 +223,8 @@ export default function RoadmapPage() {
     }
   };
 
-  if (isLoading) {
-    return (
-      <div role="status" className="flex min-h-[50vh] items-center justify-center"><span className="sr-only">Loading…</span>
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+  if (isLoading && !data) {
+    return <RoadmapSkeleton />;
   }
 
   return (
@@ -424,9 +420,11 @@ export default function RoadmapPage() {
 
       {/* Main Roadmap Content */}
       <p role="status" className={scheduleMessage ? "text-sm text-secondary" : "sr-only"}>{scheduleMessage}</p>
-      {loadError ? (
-        <Card><p role="alert">{loadError}</p><Button onClick={() => setRetry((value) => value + 1)}>Retry Loading Roadmap</Button></Card>
-      ) : !data ? (
+      {isLoading && data && <p role="status" className="sr-only">Refreshing roadmap…</p>}
+      {loadError && (
+        <Card className="items-start p-4"><p role="alert" className="text-sm text-destructive">{loadError}</p><Button onClick={() => setRetry((value) => value + 1)}>Retry Loading Roadmap</Button></Card>
+      )}
+      {!data ? !loadError && (
         <Card className="rounded-xl border border-dashed border-border/80 bg-card/60 p-6 sm:p-8 text-left">
           <CardContent className="flex flex-col items-start space-y-3.5 p-0">
             <div className="space-y-1">

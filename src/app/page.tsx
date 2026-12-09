@@ -11,19 +11,16 @@ export default function HomePage() {
       {/* Hero */}
       <section className="mx-auto flex max-w-4xl flex-col items-center gap-6 px-4 py-20 sm:py-24 text-center">
         <div className="inline-flex items-center rounded-full border border-border/70 bg-tint px-3.5 py-1 font-mono text-xs font-semibold text-secondary">
-          AI-powered <span translate="no">DSA</span> practice tracker
+          Data Structures and Algorithms
         </div>
 
         <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl md:text-6xl text-foreground">
-          <span translate="no">Level Up</span> Your
-          <br />
-          <span className="text-primary">DSA Skills</span>
+          Build a Steady <span className="text-primary" translate="no">DSA</span> Practice
         </h1>
 
         <p className="max-w-2xl text-base sm:text-lg text-secondary leading-relaxed">
-          Track problems, get AI-suggested approaches and hints, follow
-          personalized roadmaps, and practice with your study group — all in
-          one place.
+          Track your DSA practice, follow a study roadmap, and work through
+          shared problems with your study group.
         </p>
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -40,20 +37,24 @@ export default function HomePage() {
       <section
         id="features"
         aria-labelledby="features-title"
-        className="mx-auto grid max-w-5xl grid-cols-1 gap-4 sm:gap-6 px-4 pb-24 md:grid-cols-3"
+        className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pb-24 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4"
       >
         <h2 id="features-title" className="sr-only">Level Up Features</h2>
         <FeatureCard
-          title="Track Everything"
-          description="Log problems with difficulty, topics, test cases, code submissions, and personal notes. Filter and search across your entire practice history."
+          title="Track Your Problems"
+          description="Save solutions, test cases, and notes. Filter by difficulty, topic, or status, and sync accepted LeetCode submissions from the past 24 hours."
         />
         <FeatureCard
-          title="AI-Powered Hints"
-          description="Get suggested topics, approaches, and progressive hints powered by RAG over curated DSA patterns. Accept, edit, or skip — you're in control."
+          title="Get Hints When You Need Them"
+          description="Explore suggested topics, approaches, and hints based on common DSA patterns."
+        />
+        <FeatureCard
+          title="Follow a Roadmap"
+          description="Generate a study plan or build your own. New roadmap problems appear in My Problems as Unsolved so you can track them as you practice."
         />
         <FeatureCard
           title="Study Groups"
-          description="Create private groups, share progress, and see who's grinding. Join codes make it easy to invite friends."
+          description="Invite friends to a private group, add several problems at once, and see which members solved each one."
         />
       </section>
     </div>

@@ -10,6 +10,7 @@ import { formatActivityTime, formatDays, formatNumber } from "@/lib/display-form
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { GroupSharedProblems } from "@/components/groups/group-shared-problems";
+import { GroupDetailSkeleton } from "@/components/loading-skeletons";
 import { useUrlValue } from "@/lib/use-url-value";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +39,6 @@ import {
   LogOut,
   UserX,
   Code2,
-  Loader2,
   AlertTriangle,
 } from "lucide-react";
 
@@ -121,14 +121,17 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
   useEffect(() => {
     let ignore = false;
     async function load() {
+      setIsLoading(true);
       setError(null);
       try {
         const res = await fetch(`/api/groups/${id}`);
         if (!res.ok) {
           if (!ignore) {
             if (res.status === 403) {
+              setData(null);
               setError("You do not have permission to view this group.");
             } else if (res.status === 404) {
+              setData(null);
               setError("Group not found.");
             } else {
               setError("Failed to load group details.");
@@ -266,15 +269,11 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
     });
   };
 
-  if (isLoading) {
-    return (
-      <div role="status" className="flex min-h-[50vh] items-center justify-center"><span className="sr-only">Loading…</span>
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+  if (isLoading && data?.group.id !== id) {
+    return <GroupDetailSkeleton />;
   }
 
-  if (error || !data) {
+  if (!data || data.group.id !== id) {
     return (
       <div className="container mx-auto max-w-4xl px-4 py-16 text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive mb-4">
@@ -299,6 +298,13 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="container mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+      {isLoading && <p role="status" className="sr-only">Refreshing group details…</p>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">{error}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setRefreshKey((key) => key + 1)}>Retry Loading Group</Button>
+        </div>
+      )}
       {/* Back button */}
       <div>
         <Link
@@ -749,11 +755,7 @@ export default function GroupDetailPage({
 }) {
   return (
     <Suspense
-      fallback={
-        <div role="status" className="flex min-h-[50vh] items-center justify-center"><span className="sr-only">Loading…</span>
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
-      }
+      fallback={<GroupDetailSkeleton />}
     >
       <GroupDetailContent params={params} />
     </Suspense>
