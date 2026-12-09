@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import type { ProblemStatus } from "@prisma/client";
 import {
   CURATED_CATALOG_PROBLEMS,
   getLeetCodeProblemUrl,
@@ -23,7 +24,7 @@ interface UserProblemCandidate {
   difficulty: "EASY" | "MEDIUM" | "HARD";
   leetcodeQuestionId?: number | null;
   titleSlug?: string | null;
-  status: "ATTEMPTED" | "SOLVED" | "REVISIT";
+  status: ProblemStatus;
 }
 
 let cachedCatalogProblems: CatalogProblemItem[] | null = null;

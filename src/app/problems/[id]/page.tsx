@@ -227,6 +227,7 @@ function ProblemDetailContent({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="UNSOLVED">Unsolved</SelectItem>
               <SelectItem value="ATTEMPTED">Attempted</SelectItem>
               <SelectItem value="SOLVED">Solved</SelectItem>
               <SelectItem value="REVISIT">Revisit</SelectItem>
@@ -314,7 +315,7 @@ function ProblemDetailContent({
             variant={problem.status === "SOLVED" ? "solved" : "secondary"}
             className="text-xs px-2.5 py-0.5 font-semibold"
           >
-            {problem.status}
+            {problem.status === "UNSOLVED" ? "Unsolved" : problem.status}
           </Badge>
           {problem.source === "LEETCODE" && (
             <Badge variant="streak" className="text-xs px-2.5 py-0.5 font-semibold">

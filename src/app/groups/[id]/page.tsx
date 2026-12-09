@@ -9,6 +9,8 @@ import { useSession } from "next-auth/react";
 import { formatActivityTime, formatDays, formatNumber } from "@/lib/display-format";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { GroupSharedProblems } from "@/components/groups/group-shared-problems";
+import { useUrlValue } from "@/lib/use-url-value";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -87,10 +89,18 @@ interface GroupDetailData {
   activityFeed: ActivityEvent[];
 }
 
+const groupViews = [
+  { id: "problems", label: "Shared Problems" },
+  { id: "leaderboard", label: "Leaderboard" },
+  { id: "activity", label: "Activity" },
+] as const;
+const groupViewIds = groupViews.map(({ id }) => id);
+
 function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
   const { data: session } = useSession();
+  const [view, setView] = useUrlValue("view", "problems", groupViewIds);
   const [actionError, setActionError] = useState("");
   const [announcement, setAnnouncement] = useState("");
 
@@ -404,10 +414,24 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
 
       <p role="status" className="sr-only">{announcement}</p>
       {actionError && !deleteConfirmOpen && !leaveConfirmOpen && !removeMemberTarget && <p role="alert" className="text-destructive">{actionError}</p>}
-      {/* Main Grid: Leaderboard & Activity Feed */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left Column: Leaderboard / Member Roster (7 cols) */}
-        <div className="space-y-4 lg:col-span-7">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 border-b" role="group" aria-label="Group Views">
+        {groupViews.map(({ id: viewId, label }) => (
+          <button
+            key={viewId}
+            type="button"
+            aria-pressed={view === viewId}
+            onClick={() => setView(viewId)}
+            className={`rounded-t-sm border-b-2 px-2 py-2 text-sm font-semibold hover:text-primary ${view === viewId ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "problems" && <GroupSharedProblems key={id} groupId={id} onSolved={() => setRefreshKey((value) => value + 1)} />}
+
+      {/* Leaderboard / Member Roster */}
+      {view === "leaderboard" && (
+        <div>
           <Card className="rounded-xl border border-border/70 bg-card shadow-xs overflow-hidden">
             <CardHeader className="pb-3 pt-4 sm:pt-5 px-4 sm:px-5 border-b border-border/50">
               <div className="flex items-center justify-between">
@@ -517,8 +541,11 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
           </Card>
         </div>
 
-        {/* Right Column: Shared Activity Feed (5 cols) */}
-        <div className="space-y-4 lg:col-span-5">
+      )}
+
+      {/* Shared Activity Feed */}
+      {view === "activity" && (
+        <div>
           <Card className="rounded-xl border border-border/70 bg-card shadow-xs overflow-hidden">
             <CardHeader className="pb-3 pt-4 sm:pt-5 px-4 sm:px-5 border-b border-border/50">
               <CardTitle className="text-base font-bold text-foreground">
@@ -603,7 +630,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
             </CardContent>
           </Card>
         </div>
-      </div>
+      )}
 
       {/* Confirm Delete Group Dialog */}
       <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>

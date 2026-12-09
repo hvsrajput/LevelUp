@@ -4,6 +4,7 @@
 
 import { getLeetCodeProblemUrl } from "@/lib/catalog/catalog-data";
 import { getProblemLeetCodeUrl } from "@/lib/leetcode/url";
+import type { ProblemStatus } from "@prisma/client";
 
 export interface TestCaseFormValue {
   id?: string;
@@ -22,7 +23,7 @@ export interface ProblemFormValues {
   catalogProblemId?: string | null;
   title: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
-  status: "ATTEMPTED" | "SOLVED" | "REVISIT";
+  status: ProblemStatus;
   description: string;
   constraints: string;
   timeComplexity: string;
@@ -88,8 +89,10 @@ export function toFormValues(source?: unknown): ProblemFormValues {
 
   // 3. Status
   const statusRaw = String(s.status ?? "").toUpperCase();
-  const status: "ATTEMPTED" | "SOLVED" | "REVISIT" =
-    statusRaw === "SOLVED" || statusRaw === "REVISIT" ? statusRaw : "ATTEMPTED";
+  const status: ProblemStatus =
+    statusRaw === "UNSOLVED" || statusRaw === "SOLVED" || statusRaw === "REVISIT"
+      ? statusRaw
+      : "ATTEMPTED";
 
   // 4. Description (fallback to summary for catalog items)
   const description =

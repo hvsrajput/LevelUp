@@ -320,6 +320,7 @@ export async function importRoadmapProblems(
           description,
           difficulty: metadata.difficulty,
           source: "LEETCODE",
+          status: "UNSOLVED",
           shortCode: generateShortCode(),
           leetcodeQuestionId: questionNumber,
           titleSlug,

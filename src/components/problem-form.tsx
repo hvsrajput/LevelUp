@@ -461,13 +461,14 @@ export function ProblemForm({
               <Select
                 value={status}
                 onValueChange={(val) => {
-                  if (val) setStatus(val as "ATTEMPTED" | "SOLVED" | "REVISIT");
+                  if (val) setStatus(val as ProblemFormValues["status"]);
                 }}
               >
                 <SelectTrigger id="status" className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="UNSOLVED">Unsolved</SelectItem>
                   <SelectItem value="ATTEMPTED">Attempted</SelectItem>
                   <SelectItem value="SOLVED">Solved</SelectItem>
                   <SelectItem value="REVISIT">Revisit</SelectItem>

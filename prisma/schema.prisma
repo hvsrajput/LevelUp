@@ -47,6 +47,7 @@ model User {
   problems       Problem[]
   submissions    Submission[]
   groupMembers   GroupMember[]
+  sharedProblems GroupProblem[]
   roadmaps       Roadmap[]
   dailyQuestions DailyQuestion[]
   weeklyChallengeSets WeeklyChallengeSet[]
@@ -107,6 +108,7 @@ enum ProblemSource {
 }
 
 enum ProblemStatus {
+  UNSOLVED
   ATTEMPTED
   SOLVED
   REVISIT
@@ -126,6 +128,8 @@ model Problem {
   leetcodeQuestionId Int?
   titleSlug          String?
   catalogProblemId   String?
+  // Original tracker ID for a copy of a shared custom problem.
+  sharedProblemSourceId String?
 
   constraints String? @db.Text
 
@@ -158,6 +162,7 @@ model Problem {
   updatedAt DateTime @updatedAt
 
   @@unique([userId, leetcodeQuestionId])
+  @@unique([userId, sharedProblemSourceId])
   @@index([userId])
   @@index([userId, solvedDay])
   @@index([difficulty])
@@ -256,7 +261,8 @@ model Group {
 
   ownerId String
 
-  members GroupMember[]
+  members        GroupMember[]
+  sharedProblems GroupProblem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -275,6 +281,29 @@ model GroupMember {
 
   @@unique([userId, groupId])
   @@index([groupId])
+}
+
+model GroupProblem {
+  id         String     @id @default(cuid())
+  groupId    String
+  group      Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  addedById  String?
+  addedBy    User?      @relation(fields: [addedById], references: [id], onDelete: SetNull)
+  identity   String
+  title      String
+  difficulty Difficulty
+
+  leetcodeQuestionId Int?
+  titleSlug          String?
+  catalogProblemId   String?
+  // Retain the identity even if the original personal problem is deleted.
+  sourceProblemId    String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([groupId, identity])
+  @@index([groupId, createdAt, id])
+  @@index([addedById])
 }
 
 // =============================================================================

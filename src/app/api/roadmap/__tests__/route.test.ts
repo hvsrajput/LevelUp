@@ -125,7 +125,7 @@ describe("Roadmap API Route Handlers", () => {
           difficulty: "EASY", solvedDay: yesterday }] as any)
         .mockResolvedValueOnce([{ id: "tracked-1480", title: "Running Sum of 1d Array",
           titleSlug: "running-sum-of-1d-array", leetcodeQuestionId: 1480,
-          difficulty: "EASY", status: "ATTEMPTED" }] as any);
+          difficulty: "EASY", status: "UNSOLVED" }] as any);
 
       const response = await GET();
       expect(response.status).toBe(200);
@@ -139,7 +139,7 @@ describe("Roadmap API Route Handlers", () => {
       });
       expect(roadmap.progress).toMatchObject({ completedDays: 1, totalDays: 2 });
       expect(prismaMock.problem.createMany).toHaveBeenCalledWith(expect.objectContaining({
-        data: [expect.objectContaining({ userId: "legacy-user", leetcodeQuestionId: 1480 })],
+        data: [expect.objectContaining({ userId: "legacy-user", leetcodeQuestionId: 1480, status: "UNSOLVED" })],
         skipDuplicates: true,
       }));
       expect(prismaMock.roadmapItem.updateMany).toHaveBeenCalledWith({

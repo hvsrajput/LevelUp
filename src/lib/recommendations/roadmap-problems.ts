@@ -109,7 +109,7 @@ export async function ensureRoadmapProblems(
         description: match?.summary || title,
         difficulty: match?.difficulty ?? difficulty,
         source: match || questionId || slug ? "LEETCODE" : "MANUAL",
-        status: "ATTEMPTED",
+        status: "UNSOLVED",
         leetcodeQuestionId: questionId,
         titleSlug: slug,
         catalogProblemId: match?.id,

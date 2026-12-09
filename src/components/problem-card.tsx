@@ -101,7 +101,7 @@ export function ProblemCard({ problem }: ProblemCardProps) {
                 )}`}
               >
                 {problem.status === "SOLVED" && <Check className="h-3 w-3 stroke-[2.5]" />}
-                {problem.status}
+                {problem.status === "UNSOLVED" ? "Unsolved" : problem.status}
               </Badge>
 
               {problem.source === "LEETCODE" && (

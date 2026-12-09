@@ -304,6 +304,7 @@ function ProblemsPageContent() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Statuses</SelectItem>
+              <SelectItem value="UNSOLVED">Unsolved</SelectItem>
               <SelectItem value="ATTEMPTED">Attempted</SelectItem>
               <SelectItem value="SOLVED">Solved</SelectItem>
               <SelectItem value="REVISIT">Revisit</SelectItem>
@@ -365,7 +366,7 @@ function ProblemsPageContent() {
             )}
             {status !== "all" && (
               <Badge variant="secondary" className="gap-1 text-xs rounded-full py-0.5 px-2.5">
-                {status}
+                {status === "UNSOLVED" ? "Unsolved" : status}
                 <button type="button" aria-label="Remove status filter" onClick={() => { setFilter("status", "all"); }} className="shrink-0 rounded-sm text-secondary hover:text-foreground"><X className="h-3 w-3" /></button>
               </Badge>
             )}

@@ -14,7 +14,7 @@ import { z } from "zod";
 
 export const DifficultyEnum = z.enum(["EASY", "MEDIUM", "HARD"]);
 export const ProblemSourceEnum = z.enum(["MANUAL", "LEETCODE"]);
-export const ProblemStatusEnum = z.enum(["ATTEMPTED", "SOLVED", "REVISIT"]);
+export const ProblemStatusEnum = z.enum(["UNSOLVED", "ATTEMPTED", "SOLVED", "REVISIT"]);
 
 // ---------------------------------------------------------------------------
 // Nested object schemas

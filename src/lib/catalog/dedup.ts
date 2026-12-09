@@ -2,6 +2,8 @@
 // Catalog Deduplication & Reference Merge Logic
 // =============================================================================
 
+import type { ProblemStatus } from "@prisma/client";
+
 export interface DeduplicationCatalogItem {
   id: string;
   title: string;
@@ -18,7 +20,7 @@ export interface DeduplicationProblemItem {
   id: string;
   userId: string;
   catalogProblemId?: string | null;
-  status: "ATTEMPTED" | "SOLVED" | "REVISIT";
+  status: ProblemStatus;
   solvedAt?: Date | null;
   submissions?: Array<{ id: string; problemId: string }>;
   testCases?: Array<{ id: string; problemId: string }>;

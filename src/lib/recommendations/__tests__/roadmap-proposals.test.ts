@@ -149,11 +149,24 @@ describe("Roadmap Candidate Proposals & Verification (Change 3)", () => {
       const report = await importRoadmapProblems("user-1", [8888, 999999]);
       expect(report.imported).toContain(8888);
       expect(createProblems).toHaveBeenCalledWith(expect.objectContaining({
-        data: [expect.objectContaining({ userId: "user-1", leetcodeQuestionId: 8888 })],
+        data: [expect.objectContaining({ userId: "user-1", leetcodeQuestionId: 8888, status: "UNSOLVED" })],
       }));
       expect(report.failed.length).toBe(1);
       expect(report.failed[0].questionNumber).toBe(999999);
       expect(report.failed[0].reason).toContain("could not be found");
+    });
+
+    it("reuses a tracked problem without rewriting its solve status", async () => {
+      vi.spyOn(prisma.problem, "findUnique").mockResolvedValue(
+        { id: "already-solved" } as Awaited<ReturnType<typeof prisma.problem.findUnique>>,
+      );
+      const update = vi.spyOn(prisma.problem, "update");
+      const create = vi.spyOn(prisma.problem, "createMany");
+
+      const report = await importRoadmapProblems("user-1", [1, 1]);
+      expect(report).toEqual({ imported: [], alreadyExisted: [1], failed: [] });
+      expect(update).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
     });
   });
 
