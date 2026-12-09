@@ -48,6 +48,8 @@ import {
   Check,
   ChevronDown,
 } from "lucide-react";
+import { formatDays, formatNumber, formatPercent } from "@/lib/display-format";
+import { useUrlValue } from "@/lib/use-url-value";
 import { formatDateDisplay } from "@/lib/date";
 import { safeLeetCodeUrl } from "@/lib/leetcode/url";
 import type { RoadmapProblemStatus, UserRoadmapData } from "@/lib/recommendations/roadmap";
@@ -119,43 +121,40 @@ export default function RoadmapPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   // Week expansion state (only current week expanded by default; completed start collapsed)
-  const [expandedWeeks, setExpandedWeeks] = useState<Set<number>>(new Set());
+  const [expanded, setExpanded] = useUrlValue("weeks", "auto");
+  const expandedWeeks = new Set(expanded === "auto"
+    ? (data?.weeks.find((week) => week.weekNumber === data.currentWeekNumber && !week.isWeekCompleted) ? [data.currentWeekNumber] : [])
+    : expanded.split(",").map(Number).filter((week) => week > 0));
+  const [loadError, setLoadError] = useState("");
+  const [scheduleMessage, setScheduleMessage] = useState("");
+  const [retry, setRetry] = useState(0);
 
   const handleSetData = (newRoadmap: UserRoadmapData | null) => {
     setData(newRoadmap);
-    if (newRoadmap?.currentWeekNumber) {
-      const currentWeek = newRoadmap.weeks?.find((w) => w.weekNumber === newRoadmap.currentWeekNumber);
-      if (currentWeek && !currentWeek.isWeekCompleted) {
-        setExpandedWeeks(new Set([newRoadmap.currentWeekNumber]));
-      } else {
-        setExpandedWeeks(new Set());
-      }
-    }
+
   };
 
   const toggleWeek = (weekNum: number) => {
-    setExpandedWeeks((prev) => {
-      const next = new Set(prev);
-      if (next.has(weekNum)) {
-        next.delete(weekNum);
-      } else {
-        next.add(weekNum);
-      }
-      return next;
-    });
+    const next = new Set(expandedWeeks);
+    if (next.has(weekNum)) next.delete(weekNum);
+    else next.add(weekNum);
+    setExpanded([...next].join(",") || "none");
   };
 
   useEffect(() => {
     let ignore = false;
     async function loadRoadmap() {
+      setIsLoading(true);
+      setLoadError("");
       try {
         const res = await fetch("/api/roadmap");
+        if (!res.ok) throw new Error("Roadmap unavailable");
         if (res.ok && !ignore) {
           const json = await res.json();
           handleSetData(json.roadmap);
         }
       } catch {
-        // ignore
+        if (!ignore) setLoadError("Your roadmap could not be loaded. Try again.");
       } finally {
         if (!ignore) setIsLoading(false);
       }
@@ -164,11 +163,16 @@ export default function RoadmapPage() {
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [retry]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (goal.trim().length < 10) {
+      setFormError("Enter a study goal with at least 10 characters.");
+      document.getElementById("goal")?.focus();
+      return;
+    }
     startTransition(async () => {
       try {
         const res = await fetch("/api/roadmap", {
@@ -190,7 +194,8 @@ export default function RoadmapPage() {
             setDialogOpen(false);
           }
         } else {
-          setFormError(json.error || "Failed to generate roadmap. Please check your inputs.");
+          setFormError(json.error || "The roadmap could not be generated. Check your goal and try again.");
+          document.getElementById("goal")?.focus();
         }
       } catch (err) {
         console.error("Failed to generate roadmap", err);
@@ -202,16 +207,17 @@ export default function RoadmapPage() {
   const handleReschedule = async () => {
     if (!data?.roadmap.id) return;
     setIsRescheduling(true);
+    setScheduleMessage("");
     try {
       const res = await fetch(`/api/roadmap/${data.roadmap.id}/reschedule`, {
         method: "POST",
       });
-      if (res.ok) {
-        const json = await res.json();
-        handleSetData(json.roadmap);
-      }
-    } catch (err) {
-      console.error("Failed to reschedule roadmap items", err);
+      if (!res.ok) throw new Error("Reschedule failed");
+      const json = await res.json();
+      handleSetData(json.roadmap);
+      setScheduleMessage("Remaining roadmap questions rescheduled.");
+    } catch {
+      setScheduleMessage("Questions could not be rescheduled. Try again.");
     } finally {
       setIsRescheduling(false);
     }
@@ -219,7 +225,7 @@ export default function RoadmapPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
+      <div role="status" className="flex min-h-[50vh] items-center justify-center"><span className="sr-only">Loading…</span>
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
@@ -283,13 +289,13 @@ export default function RoadmapPage() {
                   {data ? "Regenerate Learning Roadmap" : "Create Learning Roadmap"}
                 </DialogTitle>
                 <DialogDescription className="text-secondary text-xs">
-                  Describe your study goals, interview target, and timeline. A personalized daily syllabus with progressive difficulty will be constructed.
+                  Describe your study goals, interview target, and timeline. We’ll build a daily schedule that progresses in difficulty.
                 </DialogDescription>
               </DialogHeader>
 
               <DialogBody className="space-y-4 py-4 min-w-0">
                 {formError && (
-                  <div className="flex items-start gap-2 rounded-lg bg-[#FFDAD6] p-2.5 text-xs font-semibold text-[#93000A]">
+                  <div id="roadmap-goal-error" className="flex items-start gap-2 rounded-lg bg-[#FFDAD6] p-2.5 text-xs font-semibold text-[#93000A]">
                     <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                     <span>{formError}</span>
                   </div>
@@ -312,10 +318,14 @@ export default function RoadmapPage() {
                   </div>
 
                   <Textarea
+                    name="study-goal"
+                    autoComplete="off"
                     id="goal"
+                    aria-invalid={Boolean(formError)}
+                    aria-describedby={formError ? "roadmap-goal-error" : undefined}
                     value={goal}
                     onChange={(e) => setGoal(e.target.value)}
-                    placeholder="e.g. Crack product-company interviews in 3 months; weak at DP and graphs"
+                    placeholder="e.g. Crack product-company interviews in 3 months; weak at DP and graphs…"
                     maxLength={500}
                     rows={4}
                     className="bg-tint/60 border border-border/70 rounded-lg text-xs resize-none p-3 text-foreground placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 min-h-24 md:min-h-36"
@@ -336,9 +346,11 @@ export default function RoadmapPage() {
                           key={example}
                           type="button"
                           onClick={() => setGoal(example)}
+                          aria-label={example}
+                          title={example}
                           className="rounded-md bg-tint/60 hover:bg-tint px-2 py-0.5 text-xs text-secondary text-left transition-colors font-medium border border-border/50"
                         >
-                          {example.length > 44 ? example.slice(0, 44) + "..." : example}
+                          {example.length > 44 ? example.slice(0, 44) + "…" : example}
                         </button>
                       ))}
                     </div>
@@ -354,7 +366,7 @@ export default function RoadmapPage() {
                     }
                   >
                     <SelectTrigger id="level" className="h-9 bg-tint/60 border border-border/70 rounded-lg text-xs">
-                      <SelectValue placeholder="Select level" />
+                      <SelectValue placeholder="E.g., Beginner…" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="beginner">Beginner (Foundations & Easy problems)</SelectItem>
@@ -373,7 +385,7 @@ export default function RoadmapPage() {
                     }
                   >
                     <SelectTrigger id="timeline" className="h-9 bg-tint/60 border border-border/70 rounded-lg text-xs">
-                      <SelectValue placeholder="Select timeline" />
+                      <SelectValue placeholder="E.g., 8 Weeks…" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="4 weeks">4 weeks (Sprint)</SelectItem>
@@ -387,10 +399,10 @@ export default function RoadmapPage() {
               <DialogFooter>
                 <Button
                   type="submit"
-                  disabled={isPending || goal.trim().length < 10 || goal.trim().length > 500}
+                  disabled={isPending}
                   className="rounded-lg h-9 px-4 text-xs font-semibold"
                 >
-                  {isPending ? "Generating..." : "Generate Roadmap"}
+                  {isPending ? <><span className="button-spinner" aria-hidden="true" /> Generating…</> : "Generate Roadmap"}
                 </Button>
               </DialogFooter>
             </form>
@@ -398,24 +410,27 @@ export default function RoadmapPage() {
         </Dialog>
       )}
 
-          {/* Create your own roadmap */}
+          {/* Create Your Own Roadmap */}
           <Button
             variant={data?.roadmap.source === "CUSTOM" ? "default" : "outline"}
             onClick={() => setCustomBuilderOpen(true)}
             className="gap-2 rounded-lg h-9 text-xs font-semibold shadow-xs"
           >
             <Plus className="h-3.5 w-3.5" />
-            Create your own roadmap
+            Create Your Own Roadmap
           </Button>
         </div>
       </div>
 
       {/* Main Roadmap Content */}
-      {!data ? (
+      <p role="status" className={scheduleMessage ? "text-sm text-secondary" : "sr-only"}>{scheduleMessage}</p>
+      {loadError ? (
+        <Card><p role="alert">{loadError}</p><Button onClick={() => setRetry((value) => value + 1)}>Retry Loading Roadmap</Button></Card>
+      ) : !data ? (
         <Card className="rounded-xl border border-dashed border-border/80 bg-card/60 p-6 sm:p-8 text-left">
           <CardContent className="flex flex-col items-start space-y-3.5 p-0">
             <div className="space-y-1">
-              <h3 className="text-lg font-bold text-foreground">No active roadmap</h3>
+              <h2 className="text-lg font-bold text-foreground">No Active Roadmap</h2>
               <p className="text-xs text-secondary max-w-lg leading-relaxed">
                 Generate an ordered curriculum with questions scheduled for every day of every week to guide your preparation, or design your own custom multi-week syllabus.
               </p>
@@ -431,7 +446,7 @@ export default function RoadmapPage() {
                 className="gap-2 rounded-lg h-9 text-xs font-semibold bg-card border-border/70 hover:bg-tint"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Create your own roadmap
+                Create Your Own Roadmap
               </Button>
             </div>
           </CardContent>
@@ -452,9 +467,9 @@ export default function RoadmapPage() {
             <Card className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 md:col-span-1 shadow-xs">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-semibold text-secondary uppercase tracking-wider">
+                  <h2 className="text-xs font-semibold text-secondary">
                     Syllabus Progress
-                  </h3>
+                  </h2>
                   {data.roadmap.source === "CUSTOM" && (
                     <Badge
                       variant="outline"
@@ -466,7 +481,7 @@ export default function RoadmapPage() {
                 </div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl sm:text-3xl font-extrabold text-foreground font-mono tabular-nums">
-                    {data.progress.percentage}%
+                    {formatPercent(data.progress.percentage)}
                   </span>
                   <span className="text-xs font-mono tabular-nums text-secondary">
                     ({data.progress.completedDays}/{data.progress.totalDays} days)
@@ -475,8 +490,7 @@ export default function RoadmapPage() {
               </div>
               <div className="mt-3.5 h-1.5 w-full rounded-full bg-muted-tint overflow-hidden">
                 <div
-                  className="h-full bg-accent-orange transition-all duration-500 rounded-full"
-                  style={{ width: `${data.progress.percentage}%` }}
+                  className="h-full bg-accent-orange origin-left w-full transition-transform duration-500 rounded-full" style={{ transform: `scaleX(${data.progress.percentage / 100})` }}
                 />
               </div>
             </Card>
@@ -485,7 +499,7 @@ export default function RoadmapPage() {
             <Card className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs">
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h3 className="text-xs font-semibold text-secondary uppercase tracking-wider">Practice Streak</h3>
+                  <h2 className="text-xs font-semibold text-secondary">Practice Streak</h2>
                   {data.streaks.overall.atRisk && (
                     <Badge variant="streak" className="text-xs px-2 py-0 font-semibold">
                       At Risk
@@ -494,10 +508,10 @@ export default function RoadmapPage() {
                 </div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl sm:text-3xl font-extrabold text-foreground font-mono tabular-nums">
-                    {data.streaks.overall.current}d
+                    {formatDays(data.streaks.overall.current)}
                   </span>
                   <span className="text-xs font-mono tabular-nums text-secondary">
-                    (best: {data.streaks.overall.longest}d)
+                    (best: {formatDays(data.streaks.overall.longest)})
                   </span>
                 </div>
               </div>
@@ -519,7 +533,7 @@ export default function RoadmapPage() {
             <Card className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs">
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h3 className="text-xs font-semibold text-secondary uppercase tracking-wider">Roadmap Streak</h3>
+                  <h2 className="text-xs font-semibold text-secondary">Roadmap Streak</h2>
                   {data.streaks.roadmap.atRisk && (
                     <Badge variant="streak" className="text-xs px-2 py-0 font-semibold">
                       At Risk
@@ -528,10 +542,10 @@ export default function RoadmapPage() {
                 </div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl sm:text-3xl font-extrabold text-foreground font-mono tabular-nums">
-                    {data.streaks.roadmap.current}d
+                    {formatDays(data.streaks.roadmap.current)}
                   </span>
                   <span className="text-xs font-mono tabular-nums text-secondary">
-                    (best: {data.streaks.roadmap.longest}d)
+                    (best: {formatDays(data.streaks.roadmap.longest)})
                   </span>
                 </div>
               </div>
@@ -555,8 +569,8 @@ export default function RoadmapPage() {
             <CardHeader className="bg-tint/40 p-4 sm:p-5 border-b border-border/50">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
-                  <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
-                    Today&apos;s Roadmap Questions
+                  <CardTitle className="text-base font-bold text-foreground flex flex-wrap items-center gap-2">
+                    Today’s Roadmap Questions
                     {data.todayItems.length > 0 && data.todayItems.every((i) => i.isCompleted) && (
                       <Badge variant="solved" className="gap-1 text-xs font-semibold">
                         <CheckCircle2 className="h-3 w-3" />
@@ -586,7 +600,7 @@ export default function RoadmapPage() {
                   {data.todayItems.map((dayItem) => (
                     <div
                       key={dayItem.id}
-                      className={`rounded-lg border p-3.5 sm:p-4 transition-all ${
+                      className={`rounded-lg border p-3.5 sm:p-4 transition-colors ${
                         dayItem.isCompleted
                           ? "border-[#2D6A1E]/30 bg-[#D6EEC6]/15"
                           : "border-border/70 bg-card hover:border-accent-orange/40"
@@ -600,7 +614,7 @@ export default function RoadmapPage() {
                             ) : (
                               <Circle className="h-4 w-4 text-secondary shrink-0" />
                             )}
-                            <h4 className="font-bold text-sm text-foreground">{dayItem.topicName}</h4>
+                            <h3 className="font-bold text-sm text-foreground">{dayItem.topicName}</h3>
                             <Badge variant="outline" className="text-xs rounded-md bg-tint/60 border-border/70 text-secondary">
                               Week {dayItem.weekNumber} • Day {dayItem.dayNumber}
                             </Badge>
@@ -650,18 +664,18 @@ export default function RoadmapPage() {
                     className="rounded-lg h-8 px-3 bg-card border-border/70 hover:bg-tint text-foreground font-semibold gap-2 shrink-0 text-xs"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${isRescheduling ? "animate-spin" : ""}`} />
-                    {isRescheduling ? "Rescheduling..." : "Reschedule Remaining"}
+                    {isRescheduling ? "Rescheduling…" : "Reschedule Remaining"}
                   </Button>
                 </div>
               </CardHeader>
 
-              <CardContent className="p-4 sm:p-5 space-y-2.5">
+              <CardContent className="virtual-list p-4 sm:p-5 space-y-2.5">
                 {data.overdueItems.map((item) => (
                   <div
                     key={item.id}
                     className="rounded-lg border border-border/70 bg-card p-3 space-y-2 shadow-xs"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere]">
                       <div className="flex items-center gap-2">
                         <Badge variant="destructive" className="text-xs uppercase font-semibold rounded-md">
                           Overdue
@@ -686,7 +700,7 @@ export default function RoadmapPage() {
           )}
 
           {/* 3. Week-by-Week View with Level Progression */}
-          <div className="space-y-4">
+          <div className="virtual-list space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-bold tracking-tight text-foreground">Curriculum Schedule</h2>
@@ -702,7 +716,7 @@ export default function RoadmapPage() {
               return (
                 <div
                   key={week.weekNumber}
-                  className="rounded-2xl border border-border/70 bg-card p-5 sm:p-6 shadow-xs transition-all"
+                  className="rounded-2xl border border-border/70 bg-card p-5 sm:p-6 shadow-xs transition-colors"
                 >
                   {/* Header (One row) */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -722,8 +736,8 @@ export default function RoadmapPage() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-secondary font-medium">
-                          {week.completedDays} of {week.totalDays} days completed ({week.percentage}%)
+                        <p className="text-xs tabular-nums text-secondary font-medium">
+                          {formatNumber(week.completedDays)} of {formatNumber(week.totalDays)} days completed ({formatPercent(week.percentage)})
                         </p>
                       </div>
                     </div>
@@ -735,7 +749,7 @@ export default function RoadmapPage() {
                           Completed
                         </span>
                       ) : week.weekNumber === data.currentWeekNumber ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-pill-streak-bg text-accent-orange border border-accent-orange/20">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-pill-streak-bg text-pill-streak-text border border-accent-orange/20">
                           &rarr; Current Level
                         </span>
                       ) : null}
@@ -743,6 +757,7 @@ export default function RoadmapPage() {
                       <button
                         type="button"
                         aria-expanded={isExpanded}
+                        aria-controls={`week-${week.weekNumber}-days`}
                         onClick={() => toggleWeek(week.weekNumber)}
                         aria-label={
                           isExpanded
@@ -763,14 +778,13 @@ export default function RoadmapPage() {
                   {/* Below: Slim orange progress bar (days completed out of 7) */}
                   <div className="mt-3.5 h-1.5 w-full rounded-full bg-muted-tint overflow-hidden">
                     <div
-                      className="h-full bg-accent-orange transition-all duration-500 rounded-full"
-                      style={{ width: `${week.percentage}%` }}
+                      className="h-full bg-accent-orange origin-left w-full transition-transform duration-500 rounded-full" style={{ transform: `scaleX(${week.percentage / 100})` }}
                     />
                   </div>
 
                   {/* Grid (4 columns at 1024px+, 2 columns from 640px, 1 column below) */}
                   {isExpanded && (
-                    <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
+                    <div id={`week-${week.weekNumber}-days`} className="virtual-list mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
                       {/* Day 1 to Day 7 cards */}
                       {week.items.map((dayItem) => {
                         const dayNum = dayItem.dayIndex || dayItem.dayNumber;

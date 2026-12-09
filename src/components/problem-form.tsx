@@ -5,6 +5,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,6 +91,7 @@ export function ProblemForm({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState(() => resolvedInit);
 
   // Form state
   const [id, setId] = useState<string | undefined>(resolvedInit.id);
@@ -127,6 +130,15 @@ export function ProblemForm({
   // Approaches
   const [approaches, setApproaches] = useState<ApproachFormValue[]>(resolvedInit.approaches);
 
+  const dirty = title !== baseline.title || description !== baseline.description ||
+    difficulty !== baseline.difficulty || status !== baseline.status || constraints !== baseline.constraints ||
+    timeComplexity !== baseline.timeComplexity || spaceComplexity !== baseline.spaceComplexity ||
+    notes !== baseline.notes || code !== baseline.code || language !== baseline.language ||
+    titleSlug !== baseline.titleSlug || url !== baseline.url || topics !== baseline.topics ||
+    hints !== baseline.hints || testCases !== baseline.testCases || approaches !== baseline.approaches ||
+    Boolean(topicInput.trim() || hintInput.trim());
+  useUnsavedChanges(dirty && !isSubmitting);
+
   // AI Suggestions State
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestResponse | null>(null);
@@ -136,6 +148,7 @@ export function ProblemForm({
    * Reset the form fields with fresh values
    */
   const reset = useCallback((values: ProblemFormValues) => {
+    setBaseline(values);
     setId(values.id);
     setCatalogProblemId(values.catalogProblemId ?? null);
     setTitle(values.title);
@@ -259,7 +272,11 @@ export function ProblemForm({
   // ---------------------------------------------------------------------------
 
   async function handleFetchSuggestions() {
-    if (!title.trim() || !description.trim()) return;
+    if (!title.trim() || !description.trim()) {
+      setSuggestError("Enter a title and description to get suggestions.");
+      document.getElementById(!title.trim() ? "title" : "description")?.focus();
+      return;
+    }
 
     setIsSuggesting(true);
     setSuggestError(null);
@@ -318,8 +335,9 @@ export function ProblemForm({
   // Form Submission
   // ---------------------------------------------------------------------------
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
     setIsSubmitting(true);
     setError(null);
 
@@ -357,14 +375,22 @@ export function ProblemForm({
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || "Something went wrong saving the problem");
+        const details = data.details?.fieldErrors || data.details;
+        const field = details && Object.keys(details).find((key) => key !== "_errors");
+        const fieldControl = field && form.querySelector<HTMLElement>(`[id="${CSS.escape(field)}"]`);
+        if (fieldControl) {
+          fieldControl.setAttribute("aria-invalid", "true");
+          fieldControl.setAttribute("aria-describedby", "problem-form-error");
+          fieldControl.focus();
+        }
+        throw new Error(data.error || "Check the problem details and try saving again.");
       }
 
       const problem = await response.json();
       router.push(`/problems/${problem.shortCode || problem.id}`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof Error ? err.message : "The problem could not be saved. Try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -377,7 +403,7 @@ export function ProblemForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {error && (
-        <div className="rounded-lg bg-[#FFDDD8] p-3 text-xs font-semibold text-[#B42318]">
+        <div id="problem-form-error" role="alert" className="rounded-lg bg-[#FFDDD8] p-3 text-xs font-semibold text-[#B42318]">
           {error}
         </div>
       )}
@@ -395,10 +421,12 @@ export function ProblemForm({
               Title *
             </Label>
             <Input
+              name="problem-title"
+              autoComplete="off"
               id="title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Two Sum"
+              placeholder="e.g. Two Sum…"
               className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs"
               required
             />
@@ -415,7 +443,7 @@ export function ProblemForm({
                   if (val) setDifficulty(val as "EASY" | "MEDIUM" | "HARD");
                 }}
               >
-                <SelectTrigger className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs">
+                <SelectTrigger id="difficulty" className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -436,7 +464,7 @@ export function ProblemForm({
                   if (val) setStatus(val as "ATTEMPTED" | "SOLVED" | "REVISIT");
                 }}
               >
-                <SelectTrigger className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs">
+                <SelectTrigger id="status" className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -453,10 +481,12 @@ export function ProblemForm({
               Description *
             </Label>
             <Textarea
+              name="problem-description"
+              autoComplete="off"
               id="description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Given an array of integers nums and an integer target..."
+              placeholder="Given an array of integers nums and an integer target…"
               rows={6}
               className="bg-tint/60 border border-border/70 rounded-lg text-xs leading-relaxed p-3"
               required
@@ -468,10 +498,14 @@ export function ProblemForm({
               Constraints
             </Label>
             <Textarea
+              name="constraints"
+              autoComplete="off"
+              spellCheck={false}
+              translate="no"
               id="constraints"
               value={constraints}
               onChange={(e) => setConstraints(e.target.value)}
-              placeholder="2 <= nums.length <= 10^4&#10;-10^9 <= nums[i] <= 10^9"
+              placeholder="2 <= nums.length <= 10^4&#10;-10^9 <= nums[i] <= 10^9…"
               rows={3}
               className="bg-tint/60 border border-border/70 rounded-lg font-mono text-xs leading-relaxed p-3"
             />
@@ -483,10 +517,14 @@ export function ProblemForm({
                 Time Complexity (optional)
               </Label>
               <Input
+                name="time-complexity"
+                autoComplete="off"
+                spellCheck={false}
+                translate="no"
                 id="timeComplexity"
                 value={timeComplexity}
                 onChange={(e) => setTimeComplexity(e.target.value)}
-                placeholder="e.g. O(n) or O(log n)"
+                placeholder="e.g. O(n) or O(log n)…"
                 className="bg-tint/60 border border-border/70 rounded-lg h-9 font-mono tabular-nums text-xs"
               />
             </div>
@@ -495,10 +533,14 @@ export function ProblemForm({
                 Space Complexity (optional)
               </Label>
               <Input
+                name="space-complexity"
+                autoComplete="off"
+                spellCheck={false}
+                translate="no"
                 id="spaceComplexity"
                 value={spaceComplexity}
                 onChange={(e) => setSpaceComplexity(e.target.value)}
-                placeholder="e.g. O(1) or O(n)"
+                placeholder="e.g. O(1) or O(n)…"
                 className="bg-tint/60 border border-border/70 rounded-lg h-9 font-mono tabular-nums text-xs"
               />
             </div>
@@ -511,10 +553,14 @@ export function ProblemForm({
                 LeetCode Slug (optional)
               </Label>
               <Input
+                name="leetcode-slug"
+                autoComplete="off"
+                spellCheck={false}
+                translate="no"
                 id="titleSlug"
                 value={titleSlug}
                 onChange={(e) => setTitleSlug(e.target.value)}
-                placeholder="e.g. two-sum"
+                placeholder="e.g. two-sum…"
                 className="bg-tint/60 border border-border/70 rounded-lg h-9 font-mono text-xs"
               />
             </div>
@@ -523,10 +569,16 @@ export function ProblemForm({
                 LeetCode URL (optional)
               </Label>
               <Input
+                name="leetcode-url"
+                autoComplete="off"
+                type="url"
+                inputMode="url"
+                spellCheck={false}
+                translate="no"
                 id="leetcodeUrl"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://leetcode.com/problems/..."
+                placeholder="https://leetcode.com/problems/…"
                 className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs"
               />
             </div>
@@ -547,13 +599,13 @@ export function ProblemForm({
               variant="default"
               size="sm"
               onClick={handleFetchSuggestions}
-              disabled={isSuggesting || !title.trim() || !description.trim()}
+              disabled={isSuggesting}
               className="text-xs gap-1.5 rounded-lg h-8 font-semibold"
             >
               {isSuggesting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Analyzing Knowledge Base...
+                  Analyzing Knowledge Base…
                 </>
               ) : (
                 <>
@@ -564,7 +616,7 @@ export function ProblemForm({
             </Button>
           </div>
           {suggestError && (
-            <p className="text-xs text-[#B42318] font-semibold">{suggestError}</p>
+            <p role="alert" className="text-xs text-[#B42318] font-semibold">{suggestError}</p>
           )}
         </CardContent>
       </Card>
@@ -595,9 +647,12 @@ export function ProblemForm({
           <div className="relative">
             <div className="flex gap-2">
               <Input
+                name="topic-name"
+                autoComplete="off"
+                aria-label="Topic Name"
                 value={topicInput}
                 onChange={(e) => setTopicInput(e.target.value)}
-                placeholder="Type to search or add topic (e.g., Array, Two Pointers)"
+                placeholder="Type to search or add topic (e.g., Array, Two Pointers)…"
                 className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs"
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -610,6 +665,7 @@ export function ProblemForm({
                 type="button"
                 variant="outline"
                 onClick={() => addTopic()}
+                aria-label="Add Topic"
                 className="rounded-lg h-9 w-9 p-0 border-border/70 bg-card hover:bg-tint"
               >
                 <Plus className="h-4 w-4" />
@@ -660,6 +716,8 @@ export function ProblemForm({
                   key={topic}
                   variant="secondary"
                   className="cursor-pointer gap-1.5 rounded-md py-0.5 px-2.5 text-xs font-medium"
+                  render={<button type="button" />}
+                  aria-label={`Remove Topic: ${topic}`}
                   onClick={() => removeTopic(topic)}
                 >
                   {topic}
@@ -682,6 +740,7 @@ export function ProblemForm({
                     key={t}
                     variant="outline"
                     className="cursor-pointer text-xs rounded-md bg-tint/60 border-border/70 text-secondary hover:bg-tint hover:text-foreground font-medium px-2.5 py-0.5"
+                    render={<button type="button" />}
                     onClick={() => addTopic(t)}
                   >
                     + {t}
@@ -724,16 +783,22 @@ export function ProblemForm({
                   variant="ghost"
                   size="sm"
                   className="absolute right-2 top-2 rounded-md h-7 w-7 p-0 text-secondary hover:text-foreground"
-                  onClick={() => removeTestCase(index)}
+                  aria-label={`Remove Test Case ${index + 1}`}
+                  onClick={() => { if (window.confirm("Remove this test case?")) removeTestCase(index); }}
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-secondary">Input</Label>
                   <Textarea
+                    name="test-case-input"
+                    autoComplete="off"
+                    aria-label="Test Case Input"
+                    spellCheck={false}
+                    translate="no"
                     value={tc.input}
                     onChange={(e) => updateTestCase(index, "input", e.target.value)}
-                    placeholder="e.g. nums = [2,7,11,15], target = 9"
+                    placeholder="e.g. nums = [2,7,11,15], target = 9…"
                     rows={2}
                     className="bg-card border-border/70 rounded-lg font-mono text-xs leading-relaxed p-2.5"
                   />
@@ -741,9 +806,14 @@ export function ProblemForm({
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-secondary">Expected Output</Label>
                   <Textarea
+                    name="expected-output"
+                    autoComplete="off"
+                    aria-label="Expected Output"
+                    spellCheck={false}
+                    translate="no"
                     value={tc.expectedOutput}
                     onChange={(e) => updateTestCase(index, "expectedOutput", e.target.value)}
-                    placeholder="e.g. [0, 1]"
+                    placeholder="e.g. [0, 1]…"
                     rows={2}
                     className="bg-card border-border/70 rounded-lg font-mono text-xs leading-relaxed p-2.5"
                   />
@@ -751,9 +821,12 @@ export function ProblemForm({
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-secondary">Note / Explanation (optional)</Label>
                   <Input
+                    name="test-case-note"
+                    autoComplete="off"
+                    aria-label="Test Case Note"
                     value={tc.explanation ?? ""}
                     onChange={(e) => updateTestCase(index, "explanation", e.target.value)}
-                    placeholder="e.g. Handles negative numbers or empty collection"
+                    placeholder="e.g. Handles negative numbers or empty collection…"
                     className="bg-card border-border/70 rounded-lg text-xs h-8"
                   />
                 </div>
@@ -773,9 +846,12 @@ export function ProblemForm({
         <CardContent className="space-y-3.5 p-0 pt-3.5 sm:pt-4">
           <div className="flex gap-2">
             <Input
+              name="hint-text"
+              autoComplete="off"
+              aria-label="Hint Text"
               value={hintInput}
               onChange={(e) => setHintInput(e.target.value)}
-              placeholder="Add a hint..."
+              placeholder="Add a hint…"
               className="bg-tint/60 border border-border/70 rounded-lg h-9 text-xs"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -788,6 +864,7 @@ export function ProblemForm({
               type="button"
               variant="outline"
               onClick={addHint}
+                aria-label="Add Hint"
               className="rounded-lg h-9 w-9 p-0 border-border/70 bg-card hover:bg-tint"
             >
               <Plus className="h-4 w-4" />
@@ -809,7 +886,8 @@ export function ProblemForm({
                     variant="ghost"
                     size="sm"
                     className="rounded-md h-6 w-6 p-0 text-secondary hover:text-foreground"
-                    onClick={() => removeHint(index)}
+                    aria-label={`Remove Hint ${index + 1}`}
+                    onClick={() => { if (window.confirm("Remove this hint?")) removeHint(index); }}
                   >
                     <X className="h-3 w-3" />
                   </Button>
@@ -853,25 +931,32 @@ export function ProblemForm({
                   variant="ghost"
                   size="sm"
                   className="absolute right-2 top-2 rounded-md h-7 w-7 p-0 text-secondary hover:text-foreground"
-                  onClick={() => removeApproach(index)}
+                  aria-label={`Remove Approach ${index + 1}`}
+                  onClick={() => { if (window.confirm("Remove this approach?")) removeApproach(index); }}
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-secondary">Approach Title</Label>
                   <Input
+                    name="approach-title"
+                    autoComplete="off"
+                    aria-label="Approach Title"
                     value={appr.title}
                     onChange={(e) => updateApproach(index, "title", e.target.value)}
-                    placeholder="e.g. Hash Map Complement Lookup"
+                    placeholder="e.g. Hash Map Complement Lookup…"
                     className="bg-card border-border/70 rounded-lg text-xs h-8"
                   />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-secondary">Approach Description</Label>
                   <Textarea
+                    name="approach-description"
+                    autoComplete="off"
+                    aria-label="Approach Description"
                     value={appr.description}
                     onChange={(e) => updateApproach(index, "description", e.target.value)}
-                    placeholder="Describe intuition, invariants, time/space tradeoffs..."
+                    placeholder="Describe intuition, invariants, time/space tradeoffs…"
                     rows={3}
                     className="bg-card border-border/70 rounded-lg text-xs leading-relaxed p-2.5"
                   />
@@ -887,17 +972,17 @@ export function ProblemForm({
         <CardHeader className="flex flex-row items-center justify-between p-0 pb-3 sm:pb-3.5 border-b border-border/50">
           <CardTitle className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
             <Code2 className="h-4 w-4 text-accent-orange" />
-            Code Solution (optional)
+            Code Solution (Optional)
           </CardTitle>
           <div className="w-36">
             <Select value={language} onValueChange={(val) => { if (val) setLanguage(val); }}>
-              <SelectTrigger className="bg-tint/60 border border-border/70 rounded-lg h-8 text-xs font-medium">
+              <SelectTrigger aria-label="Solution Language" className="bg-tint/60 border border-border/70 rounded-lg h-8 text-xs font-medium">
                 <SelectValue placeholder="Language" />
               </SelectTrigger>
               <SelectContent>
                 {CODE_LANGUAGES.map((l) => (
                   <SelectItem key={l.value} value={l.value}>
-                    {l.label}
+                    <span translate="no">{l.label}</span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -906,9 +991,14 @@ export function ProblemForm({
         </CardHeader>
         <CardContent className="space-y-3.5 p-0 pt-3.5 sm:pt-4">
           <Textarea
+            name="solution-code"
+            autoComplete="off"
+            aria-label="Solution Code"
+            spellCheck={false}
+            translate="no"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder={`function solve(nums: number[]): number {\n  // Your implementation...\n}`}
+            placeholder={`function solve(nums: number[]): number {\n  // Your implementation…\n}`}
             rows={10}
             className="border border-[#223528] bg-[#14221A] text-[#E8F0DF] placeholder:text-[#5B6B58] rounded-lg font-mono text-xs leading-relaxed p-3.5 min-h-36"
           />
@@ -924,9 +1014,12 @@ export function ProblemForm({
         </CardHeader>
         <CardContent className="p-0 pt-3.5 sm:pt-4">
           <Textarea
+            name="personal-notes"
+            autoComplete="off"
+            aria-label="Personal Notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Personal notes, observations, learnings, interview review items..."
+            placeholder="Personal notes, observations, learnings, interview review items…"
             rows={4}
             className="bg-tint/60 border border-border/70 rounded-lg text-xs leading-relaxed p-3"
           />
@@ -936,13 +1029,11 @@ export function ProblemForm({
       {/* Submit Buttons */}
       <div className="flex justify-end gap-2.5 pt-2">
         <Button
-          type="button"
+          asChild
           variant="outline"
-          onClick={() => router.back()}
-          disabled={isSubmitting}
           className="rounded-lg h-9 px-4 text-xs bg-card border-border/70 hover:bg-tint font-semibold"
         >
-          Cancel
+          <Link href={effectiveMode === "edit" && id ? `/problems/${id}` : "/problems"}>Cancel</Link>
         </Button>
         <Button
           type="submit"
@@ -952,7 +1043,7 @@ export function ProblemForm({
           {isSubmitting ? (
             <>
               <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-              {effectiveMode === "edit" ? "Saving..." : "Creating..."}
+              {effectiveMode === "edit" ? "Saving…" : "Creating…"}
             </>
           ) : effectiveMode === "edit" ? (
             "Save Changes"

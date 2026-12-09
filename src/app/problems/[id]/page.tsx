@@ -6,6 +6,7 @@
 
 import { useEffect, useState, use, Suspense } from "react";
 import Link from "next/link";
+import { useUrlValue } from "@/lib/use-url-value";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ import {
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -91,16 +93,21 @@ function ProblemDetailContent({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"workspace" | "overview" | "hints">("workspace");
+  const [activeTab, setActiveTab] = useUrlValue("view", "workspace", ["workspace", "overview", "hints"]);
+  const [actionError, setActionError] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let ignore = false;
     async function load() {
+      setIsLoading(true);
+      setError(null);
       try {
         const res = await fetch(`/api/problems/${id}`);
         if (!res.ok) {
           const data = await res.json();
-          throw new Error(data.error || "Failed to load problem");
+          throw new Error(data.error || "The problem could not be loaded. Try again or return to Problems.");
         }
         const data = await res.json();
         if (!ignore) {
@@ -120,7 +127,7 @@ function ProblemDetailContent({
     return () => {
       ignore = true;
     };
-  }, [id]);
+  }, [id, retry]);
 
   async function reloadProblem() {
     try {
@@ -137,18 +144,23 @@ function ProblemDetailContent({
   async function handleStatusChange(newStatus: string | null) {
     if (!newStatus || !problem) return;
     setIsUpdatingStatus(true);
+    setActionError("");
+    setAnnouncement("");
     try {
       const res = await fetch(`/api/problems/${problem.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: newStatus }),
       });
-      if (res.ok) {
+      if (!res.ok) throw new Error("Status update failed");
+      {
         const updated = await res.json();
+        setAnnouncement("Problem status updated.");
         setProblem((prev) => (prev ? { ...prev, status: updated.status, solvedAt: updated.solvedAt } : null));
       }
     } catch (err) {
       console.error("Failed to update status:", err);
+      setActionError("The status could not be saved. Try changing it again.");
     } finally {
       setIsUpdatingStatus(false);
     }
@@ -156,6 +168,7 @@ function ProblemDetailContent({
 
   async function handleDelete() {
     setIsDeleting(true);
+    setActionError("");
     try {
       const res = await fetch(`/api/problems/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Failed to delete");
@@ -163,12 +176,13 @@ function ProblemDetailContent({
       router.refresh();
     } catch {
       setIsDeleting(false);
+      setActionError("The problem could not be deleted. Try again.");
     }
   }
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-24">
+      <div role="status" className="flex items-center justify-center py-24"><span className="sr-only">Loading…</span>
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
@@ -177,7 +191,8 @@ function ProblemDetailContent({
   if (error || !problem) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
-        <p className="text-lg text-muted-foreground">{error || "Problem not found"}</p>
+        <h1 className="text-lg text-muted-foreground" role="alert">{error || "Problem Not Found"}</h1>
+        <Button variant="outline" className="mt-4 mr-3" onClick={() => setRetry((value) => value + 1)}>Retry Loading Problem</Button>
         <Button asChild className="mt-4" variant="outline">
           <Link href="/problems">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Problems
@@ -200,14 +215,14 @@ function ProblemDetailContent({
             <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Back to Problems
           </Link>
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Status Quick Select */}
           <Select
             value={problem.status}
             onValueChange={handleStatusChange}
             disabled={isUpdatingStatus}
           >
-            <SelectTrigger className="w-[130px] text-xs h-8 bg-tint/60 border border-border/70 rounded-lg">
+            <SelectTrigger aria-label="Problem Status" className="w-[130px] text-xs h-8 bg-tint/60 border border-border/70 rounded-lg">
               <span className="text-secondary mr-1">Status:</span>
               <SelectValue />
             </SelectTrigger>
@@ -242,11 +257,12 @@ function ProblemDetailContent({
                 <Trash2 className="mr-1.5 h-3 w-3" /> Delete
               </Button>
             </DialogTrigger>
-            <DialogContent size="sm" className="rounded-2xl">
+            <DialogContent size="sm" role="alertdialog" className="rounded-2xl">
               <DialogHeader>
                 <DialogTitle>Delete Problem</DialogTitle>
               </DialogHeader>
               <DialogBody className="py-4 min-w-0">
+                {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
                 <DialogDescription className="text-secondary">
                   Are you sure you want to delete &ldquo;{problem.title}&rdquo;?
                   This will also remove all test cases and submissions. This
@@ -254,9 +270,9 @@ function ProblemDetailContent({
                 </DialogDescription>
               </DialogBody>
               <DialogFooter className="gap-2 sm:gap-0">
-                <Button variant="outline" disabled={isDeleting} className="rounded-lg h-8 text-xs">
+                <DialogClose render={<Button variant="outline" disabled={isDeleting} className="rounded-lg h-8 text-xs" />}>
                   Cancel
-                </Button>
+                </DialogClose>
                 <Button
                   variant="destructive"
                   onClick={handleDelete}
@@ -266,7 +282,7 @@ function ProblemDetailContent({
                   {isDeleting ? (
                     <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
                   ) : null}
-                  Delete
+                  Delete Problem
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -275,6 +291,8 @@ function ProblemDetailContent({
       </div>
 
       {/* Header Info */}
+      <div role="status" className="sr-only">{announcement}</div>
+      {!isDeleting && actionError && <p role="alert" className="mb-3 text-destructive">{actionError}</p>}
       <div className="mb-5 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-2 mb-2.5">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
@@ -317,7 +335,7 @@ function ProblemDetailContent({
             </span>
           )}
           <span className="font-mono text-xs tabular-nums text-secondary">
-            ID: {problem.shortCode}
+            ID: <span translate="no">{problem.shortCode}</span>
           </span>
           {leetcodeUrl && (
             <a
@@ -340,7 +358,7 @@ function ProblemDetailContent({
                 variant="secondary"
                 className="font-mono text-xs tabular-nums px-2.5 py-0.5 font-medium rounded-md border border-border/50 bg-tint/60"
               >
-                Time: {problem.timeComplexity}
+                Time: <span translate="no">{problem.timeComplexity}</span>
               </Badge>
             )}
             {problem.spaceComplexity && (
@@ -348,7 +366,7 @@ function ProblemDetailContent({
                 variant="secondary"
                 className="font-mono text-xs tabular-nums px-2.5 py-0.5 font-medium rounded-md border border-border/50 bg-tint/60"
               >
-                Space: {problem.spaceComplexity}
+                Space: <span translate="no">{problem.spaceComplexity}</span>
               </Badge>
             )}
           </div>
@@ -377,6 +395,7 @@ function ProblemDetailContent({
           variant={activeTab === "workspace" ? "secondary" : "ghost"}
           size="sm"
           onClick={() => setActiveTab("workspace")}
+          aria-pressed={activeTab === "workspace"}
           className={cn(
             "gap-1.5 text-xs rounded-lg font-semibold px-3 py-1.5 h-8",
             activeTab === "workspace" ? "bg-tint text-foreground border border-border/60" : ""
@@ -390,6 +409,7 @@ function ProblemDetailContent({
           variant={activeTab === "overview" ? "secondary" : "ghost"}
           size="sm"
           onClick={() => setActiveTab("overview")}
+          aria-pressed={activeTab === "overview"}
           className={cn(
             "gap-1.5 text-xs rounded-lg font-semibold px-3 py-1.5 h-8",
             activeTab === "overview" ? "bg-tint text-foreground border border-border/60" : ""
@@ -403,6 +423,7 @@ function ProblemDetailContent({
           variant={activeTab === "hints" ? "secondary" : "ghost"}
           size="sm"
           onClick={() => setActiveTab("hints")}
+          aria-pressed={activeTab === "hints"}
           className={cn(
             "gap-1.5 text-xs rounded-lg font-semibold px-3 py-1.5 h-8",
             activeTab === "hints" ? "bg-tint text-foreground border border-border/60" : ""
@@ -414,10 +435,9 @@ function ProblemDetailContent({
       </div>
 
       {/* Tab 1: Solutions & Code */}
-      {activeTab === "workspace" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div hidden={activeTab !== "workspace"} className={activeTab === "workspace" ? "grid grid-cols-1 gap-6 lg:grid-cols-2" : undefined}>
           {/* Left Column: Solution Recording Form */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             <CodeEditor
               problemId={problem.id}
               onSubmissionCreated={reloadProblem}
@@ -425,11 +445,12 @@ function ProblemDetailContent({
           </div>
 
           {/* Right Column: Read-Only Solution Viewer & History */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             {problem.submissions.length > 0 && (
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold">Latest Solution Code</h3>
+                <h2 className="text-sm font-semibold">Latest Solution Code</h2>
                 <CodeViewer
+                  label="Latest Solution Code"
                   code={problem.submissions[0].code}
                   language={problem.submissions[0].language}
                   runtime={problem.submissions[0].runtime}
@@ -438,10 +459,9 @@ function ProblemDetailContent({
                 />
               </div>
             )}
-            <SubmissionHistory submissions={problem.submissions} />
+            <SubmissionHistory problemId={problem.id} submissions={problem.submissions} />
           </div>
         </div>
-      )}
 
       {/* Tab 2: Description & Examples */}
       {activeTab === "overview" && (
@@ -567,9 +587,9 @@ function ProblemDetailContent({
                 approaches.map((approach, i) => (
                   <div key={i}>
                     {i > 0 && <Separator className="my-3 border-border/60" />}
-                    <h4 className="font-bold text-xs sm:text-sm text-foreground">
+                    <h3 className="font-bold text-xs sm:text-sm text-foreground">
                       {(approach as { title: string }).title}
-                    </h4>
+                    </h3>
                     <p className="mt-1 whitespace-pre-wrap text-xs sm:text-sm text-secondary leading-relaxed">
                       {(approach as { description: string }).description}
                     </p>
@@ -592,7 +612,7 @@ export default function ProblemDetailPage({
   return (
     <Suspense
       fallback={
-        <div className="flex items-center justify-center py-24">
+        <div role="status" className="flex items-center justify-center py-24"><span className="sr-only">Loading…</span>
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       }

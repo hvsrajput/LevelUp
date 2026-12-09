@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDiscardChanges, useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { useState } from "react";
 import {
   Dialog,
@@ -49,6 +50,8 @@ export function LeetCodeImportDialog({
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmSuccess, setConfirmSuccess] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const dirty = open && Boolean(pastedJson.trim() && !confirmSuccess);
+  useUnsavedChanges(dirty);
 
   async function handleCopyScript() {
     try {
@@ -56,13 +59,14 @@ export function LeetCodeImportDialog({
       setHasCopiedScript(true);
       setTimeout(() => setHasCopiedScript(false), 2000);
     } catch {
-      // fallback
+      setPreviewError("Could not copy the script. Select and copy it manually.");
     }
   }
 
   async function handlePreview() {
     if (!pastedJson.trim()) {
-      setPreviewError("Please paste the JSON export before previewing.");
+      setPreviewError("Paste the exported JSON before previewing.");
+      document.getElementById("pasted-leetcode-json")?.focus();
       return;
     }
 
@@ -78,6 +82,7 @@ export function LeetCodeImportDialog({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to parse and preview payload.";
       setPreviewError(msg);
+      document.getElementById("pasted-leetcode-json")?.focus();
     } finally {
       setIsPreviewing(false);
     }
@@ -119,6 +124,7 @@ export function LeetCodeImportDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && !confirmDiscardChanges(dirty)) return;
         setOpen(next);
         if (!next) handleReset();
       }}
@@ -133,6 +139,7 @@ export function LeetCodeImportDialog({
       </DialogTrigger>
 
       <DialogContent size="lg" className="rounded-2xl border-border/70">
+        <p role="status" className="sr-only">{confirmSuccess || (hasCopiedScript ? "Script copied." : preview ? `${preview.newCount} new problems ready to import.` : "")}</p>
         <DialogHeader>
           <DialogTitle className="text-lg font-bold tracking-tight text-foreground">Import from LeetCode</DialogTitle>
           <DialogDescription className="text-xs text-secondary mt-1">
@@ -167,13 +174,13 @@ export function LeetCodeImportDialog({
             </div>
 
             <div className="relative rounded-lg border border-[#223528] bg-[#14221A] text-[#E8F0DF] p-3 font-mono text-xs overflow-x-auto max-w-full max-h-32">
-              <pre className="whitespace-pre max-w-full overflow-x-auto">{CONSOLE_IMPORT_SCRIPT}</pre>
+              <pre translate="no" tabIndex={0} className="whitespace-pre-wrap [overflow-wrap:anywhere]">{CONSOLE_IMPORT_SCRIPT}</pre>
             </div>
 
             <div className="flex items-start gap-2 rounded-lg bg-tint/80 border border-border/50 p-3 text-xs text-secondary leading-relaxed">
               <Info className="h-4 w-4 shrink-0 text-secondary mt-0.5" />
               <span>
-                It runs in your own browser on <strong>leetcode.com</strong> (press F12 &rarr; Console) and sends nothing to this app until you paste the result below.
+                It runs in your own browser on <strong>leetcode.com</strong> (press <kbd translate="no">F12</kbd> &rarr; Console) and sends nothing to this app until you paste the result below.
               </span>
             </div>
           </div>
@@ -187,7 +194,13 @@ export function LeetCodeImportDialog({
               2. Paste Exported JSON
             </label>
             <Textarea
+              name="leetcode-export-json"
+              autoComplete="off"
+              spellCheck={false}
+              translate="no"
               id="pasted-leetcode-json"
+              aria-invalid={Boolean(previewError)}
+              aria-describedby={previewError ? "leetcode-preview-error" : undefined}
               placeholder={`{\n  "version": 1,\n  "problems": [\n    {\n      "id": 1,\n      "title": "Two Sum",\n      "slug": "two-sum",\n      "difficulty": "EASY",\n      "topics": ["Array", "Hash Table"]\n    }\n  ]\n}`}
               rows={8}
               value={pastedJson}
@@ -197,12 +210,12 @@ export function LeetCodeImportDialog({
                 setPreviewError(null);
                 setConfirmSuccess(null);
               }}
-              className="font-mono text-xs bg-tint/50 border border-border/60 rounded-lg p-3 min-h-36 md:min-h-48 focus:border-foreground/30"
+              className="font-mono text-xs bg-tint/50 border border-border/60 rounded-lg p-3 min-h-36 md:min-h-48 focus-visible:border-foreground/60"
             />
           </div>
 
           {previewError && (
-            <div className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-3 text-xs font-semibold text-[#B42318]">
+            <div id="leetcode-preview-error" className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-3 text-xs font-semibold text-[#B42318]">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{previewError}</span>
             </div>
@@ -249,7 +262,7 @@ export function LeetCodeImportDialog({
 
               {preview.sampleTitles.length > 0 && (
                 <div className="text-xs text-secondary break-words">
-                  <span className="font-semibold text-foreground">Sample new items: </span>
+                  <span className="font-semibold text-foreground">Sample New Items: </span>
                   {preview.sampleTitles.join(", ")}
                   {preview.newCount > 5 ? ` and ${preview.newCount - 5} more...` : ""}
                 </div>
@@ -279,12 +292,12 @@ export function LeetCodeImportDialog({
             variant="outline"
             size="sm"
             onClick={handlePreview}
-            disabled={isPreviewing || !pastedJson.trim()}
+            disabled={isPreviewing}
             className="rounded-lg font-semibold text-xs h-9"
           >
             {isPreviewing ? (
               <>
-                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Validating...
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Validating…
               </>
             ) : (
               "Preview"
@@ -305,7 +318,7 @@ export function LeetCodeImportDialog({
           >
             {isConfirming ? (
               <>
-                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Importing...
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Importing…
               </>
             ) : (
               `Confirm Import (${preview ? preview.newCount : 0})`

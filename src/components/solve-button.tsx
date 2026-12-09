@@ -51,13 +51,13 @@ export function SolveButton({
             size === "lg" && "h-11 px-6 rounded-lg",
             className
           )}
-          aria-disabled="true"
+          role="status"
         >
           <Ban className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} />
           <span>{label} unavailable</span>
         </div>
         <p className="text-center text-[11px] text-muted-foreground">
-          No LeetCode link is saved for this problem.
+          Find the problem on <span translate="no">LeetCode</span> by searching for its title.
         </p>
       </div>
     );

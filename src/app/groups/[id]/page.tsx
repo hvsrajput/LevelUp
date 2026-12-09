@@ -5,6 +5,8 @@
 "use client";
 
 import { useEffect, useState, use, Suspense, useTransition } from "react";
+import { useSession } from "next-auth/react";
+import { formatActivityTime, formatDays, formatNumber } from "@/lib/display-format";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -85,24 +87,12 @@ interface GroupDetailData {
   activityFeed: ActivityEvent[];
 }
 
-function timeAgo(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
 function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const { data: session } = useSession();
+  const [actionError, setActionError] = useState("");
+  const [announcement, setAnnouncement] = useState("");
 
   const [data, setData] = useState<GroupDetailData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -121,6 +111,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
   useEffect(() => {
     let ignore = false;
     async function load() {
+      setError(null);
       try {
         const res = await fetch(`/api/groups/${id}`);
         if (!res.ok) {
@@ -156,14 +147,23 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
     };
   }, [id, refreshKey]);
 
-  const handleCopyCode = () => {
+  const handleCopyCode = async () => {
     if (!data?.group.joinCode) return;
-    navigator.clipboard.writeText(data.group.joinCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setActionError("");
+    try {
+      await navigator.clipboard.writeText(data.group.joinCode);
+      setCopied(true);
+      setAnnouncement("Invite code copied.");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setActionError("Could not copy the invite code. Copy it manually.");
+    }
   };
 
   const handleRegenerateCode = async () => {
+    if (!window.confirm("Generate a new invite code? The old code will stop working.")) return;
+    setActionError("");
+    setAnnouncement("");
     setIsRegenerating(true);
     try {
       const res = await fetch(`/api/groups/${id}/regenerate-code`, {
@@ -180,14 +180,18 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
             : null
         );
       }
+      else throw new Error("Invite regeneration failed");
+      setAnnouncement("New invite code generated.");
     } catch (err) {
       console.error("Failed to regenerate code", err);
+      setActionError("Could not generate a new code. Try again.");
     } finally {
       setIsRegenerating(false);
     }
   };
 
   const handleDeleteGroup = async () => {
+    setActionError("");
     startTransition(async () => {
       try {
         const res = await fetch(`/api/groups/${id}`, {
@@ -196,32 +200,42 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
         if (res.ok) {
           router.push("/groups");
         }
+        else throw new Error("Group delete failed");
       } catch (err) {
         console.error("Failed to delete group", err);
+        setActionError("The group could not be deleted. Try again.");
       }
     });
   };
 
   const handleLeaveGroup = async () => {
+    setActionError("");
     if (!data) return;
     startTransition(async () => {
       try {
         // Current user leaves
-        const currentMember = data.members.find((m) => m.role === data.group.currentUserRole);
-        if (!currentMember) return;
+        const currentMember = data.members.find((member) => member.userId === session?.user?.id);
+        if (!currentMember) {
+          setActionError("Sign in again to leave this group.");
+          return;
+        }
         const res = await fetch(`/api/groups/${id}/members/${currentMember.userId}`, {
           method: "DELETE",
         });
         if (res.ok) {
           router.push("/groups");
         }
+        else throw new Error("Leave group failed");
       } catch (err) {
         console.error("Failed to leave group", err);
+        setActionError("The group could not be left. Try again.");
       }
     });
   };
 
   const handleRemoveMember = async () => {
+    setActionError("");
+    setAnnouncement("");
     if (!removeMemberTarget) return;
     startTransition(async () => {
       try {
@@ -231,17 +245,20 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
         );
         if (res.ok) {
           setRemoveMemberTarget(null);
+          setAnnouncement("Group member removed.");
           setRefreshKey((k) => k + 1);
         }
+        else throw new Error("Remove member failed");
       } catch (err) {
         console.error("Failed to remove member", err);
+        setActionError("The member could not be removed. Try again.");
       }
     });
   };
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
+      <div role="status" className="flex min-h-[50vh] items-center justify-center"><span className="sr-only">Loading…</span>
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
@@ -253,10 +270,11 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive mb-4">
           <AlertTriangle className="h-6 w-6" />
         </div>
-        <h2 className="text-xl font-bold tracking-tight">{error || "Group Unavailable"}</h2>
+        <h1 role="alert" className="text-xl font-bold tracking-tight">{error || "Group Unavailable"}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          You may need to join with an invite code or verify that the group still exists.
+          Check that you’re signed in and belong to the group, then try again.
         </p>
+        <Button variant="outline" className="mt-6 mr-3" onClick={() => setRefreshKey((key) => key + 1)}>Retry Loading Group</Button>
         <Button asChild className="mt-6" variant="outline">
           <Link href="/groups" className="gap-2">
             <ArrowLeft className="h-4 w-4" />
@@ -303,7 +321,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
               )}
               <Badge variant="outline" className="gap-1 rounded-md bg-tint/60 border-border/70 text-secondary font-medium text-xs">
                 <Users className="h-3 w-3" />
-                {group.memberCount} {group.memberCount === 1 ? "member" : "members"}
+                {formatNumber(group.memberCount)} {group.memberCount === 1 ? "member" : "members"}
               </Badge>
             </div>
             <p className="text-xs font-mono tabular-nums text-secondary">
@@ -322,7 +340,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                 <span className="text-[10px] font-semibold text-secondary uppercase tracking-wider">
                   Invite Code
                 </span>
-                <span className="font-mono text-sm font-bold tracking-widest text-foreground">
+                <span translate="no" className="font-mono text-sm font-bold tracking-widest text-foreground">
                   {group.joinCode}
                 </span>
               </div>
@@ -349,7 +367,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 p-0 rounded-md text-secondary hover:text-foreground"
-                  title="Regenerate invite code"
+                  aria-label="Regenerate Invite Code"
                   disabled={isRegenerating}
                   onClick={handleRegenerateCode}
                 >
@@ -384,6 +402,8 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
         </div>
       </div>
 
+      <p role="status" className="sr-only">{announcement}</p>
+      {actionError && !deleteConfirmOpen && !leaveConfirmOpen && !removeMemberTarget && <p role="alert" className="text-destructive">{actionError}</p>}
       {/* Main Grid: Leaderboard & Activity Feed */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left Column: Leaderboard / Member Roster (7 cols) */}
@@ -402,21 +422,23 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              <div className="divide-y divide-border/50">
+              <div role="table" aria-label="Member Standings and Streaks" className="virtual-list divide-y divide-border/50">
+                <div className="sr-only" role="row"><span role="columnheader">Member and Rank</span><span role="columnheader">Solved</span><span role="columnheader">Streak</span></div>
                 {members.map((member, index) => {
                   const rankDisplay = `#${index + 1}`;
 
                   return (
                     <div
                       key={member.id}
+                      role="row"
                       className="flex items-center justify-between px-4 sm:px-5 py-3 hover:bg-tint/40 transition-colors"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div role="rowheader" className="flex min-w-0 items-center gap-2.5 [overflow-wrap:anywhere]">
                         <span className="w-5 text-center font-bold text-xs text-secondary font-mono tabular-nums">
                           {rankDisplay}
                         </span>
                         <Avatar className="h-8 w-8 rounded-lg border border-border/70">
-                          <AvatarImage src={member.user.image || undefined} />
+                          <AvatarImage src={member.user.image || undefined} alt="" loading={index < 4 ? "eager" : "lazy"} />
                           <AvatarFallback className="font-bold text-xs bg-tint text-foreground">
                             {member.user.name?.charAt(0)?.toUpperCase() || "U"}
                           </AvatarFallback>
@@ -427,7 +449,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                               {member.user.name || "Anonymous User"}
                             </span>
                             {member.role === "OWNER" && (
-                              <span title="Group Owner">
+                              <span aria-label="Group Owner" role="img">
                                 <Crown className="h-3 w-3 text-accent-orange" />
                               </span>
                             )}
@@ -441,18 +463,18 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3">
+                      <div role="presentation" className="flex items-center gap-3">
                         {/* Solved Count */}
-                        <div className="text-right">
+                        <div role="cell" className="text-right">
                           <div className="text-xs font-bold font-mono tabular-nums flex items-center justify-end gap-1 text-foreground">
                             <CheckCircle2 className="h-3.5 w-3.5 text-badge-solved-text" />
-                            {member.solvedCount}
+                            {formatNumber(member.solvedCount)}
                           </div>
                           <div className="text-[10px] text-secondary">solved</div>
                         </div>
 
                         {/* Current Streak */}
-                        <div className="text-right min-w-[65px]">
+                        <div role="cell" className="text-right min-w-[65px]">
                           <div
                             className={`text-xs font-bold font-mono tabular-nums flex items-center justify-end gap-1 ${
                               member.currentStreak > 0
@@ -467,10 +489,10 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                                   : "text-secondary"
                               }`}
                             />
-                            {member.currentStreak}d
+                            {formatDays(member.currentStreak)}
                           </div>
                           <div className="text-[10px] font-mono tabular-nums text-secondary">
-                            best: {member.longestStreak}d
+                            best: {formatDays(member.longestStreak)}
                           </div>
                         </div>
 
@@ -480,7 +502,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                             variant="ghost"
                             size="sm"
                             className="h-7 w-7 p-0 rounded-md text-secondary hover:text-[#B42318] hover:bg-[#FFDDD8]"
-                            title="Remove member"
+                            aria-label={`Remove ${member.user.name || "Member"} from Group`}
                             onClick={() => setRemoveMemberTarget(member)}
                           >
                             <UserX className="h-3.5 w-3.5" />
@@ -526,7 +548,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                           <Users className="h-3.5 w-3.5 text-secondary" />
                         )}
                       </div>
-                      <div className="flex-1 space-y-0.5 pt-0.5">
+                      <div className="min-w-0 flex-1 space-y-0.5 pt-0.5 [overflow-wrap:anywhere]">
                         <div className="text-xs text-foreground">
                           <span className="font-bold text-foreground">{event.userName}</span>{" "}
                           {event.type === "PROBLEM_SOLVED" && (
@@ -559,7 +581,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                               </span>
                               {event.details.language && (
                                 <Badge variant="outline" className="ml-1 text-[10px] px-1.5 py-0 font-mono rounded-md bg-tint/60 border-border/70 text-secondary">
-                                  {event.details.language}
+                                  <span translate="no">{event.details.language}</span>
                                 </Badge>
                               )}
                             </>
@@ -571,7 +593,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
                           )}
                         </div>
                         <p className="text-[10px] font-mono tabular-nums text-secondary">
-                          {timeAgo(event.timestamp)}
+                          {formatActivityTime(event.timestamp)}
                         </p>
                       </div>
                     </div>
@@ -585,13 +607,14 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
 
       {/* Confirm Delete Group Dialog */}
       <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <DialogContent size="sm" className="rounded-2xl border border-border/70">
+        <DialogContent role="alertdialog" size="sm" className="rounded-2xl border border-border/70">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold">Delete Study Group?</DialogTitle>
           </DialogHeader>
           <DialogBody className="py-4 min-w-0">
+            {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
             <DialogDescription className="text-secondary text-xs">
-              This will permanently dissolve &quot;{group.name}&quot; and remove all members.
+              This will permanently dissolve &ldquo;{group.name}&rdquo; and remove all members.
               This action cannot be undone.
             </DialogDescription>
           </DialogBody>
@@ -610,7 +633,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
               disabled={isPending}
               className="rounded-lg h-9 px-4 text-xs font-semibold"
             >
-              {isPending ? "Deleting..." : "Delete Permanently"}
+              {isPending ? <><span className="button-spinner" aria-hidden="true" /> Deleting…</> : "Delete Group Permanently"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -618,13 +641,14 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
 
       {/* Confirm Leave Group Dialog */}
       <Dialog open={leaveConfirmOpen} onOpenChange={setLeaveConfirmOpen}>
-        <DialogContent size="sm" className="rounded-2xl border border-border/70">
+        <DialogContent role="alertdialog" size="sm" className="rounded-2xl border border-border/70">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold">Leave Study Group?</DialogTitle>
           </DialogHeader>
           <DialogBody className="py-4 min-w-0">
+            {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
             <DialogDescription className="text-secondary text-xs">
-              Are you sure you want to leave &quot;{group.name}&quot;? You will need the invite code to rejoin.
+              Are you sure you want to leave &ldquo;{group.name}&rdquo;? You will need the invite code to rejoin.
             </DialogDescription>
           </DialogBody>
           <DialogFooter className="gap-2 sm:gap-0">
@@ -642,7 +666,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
               disabled={isPending}
               className="rounded-lg h-9 px-4 text-xs font-semibold"
             >
-              {isPending ? "Leaving..." : "Leave Group"}
+              {isPending ? <><span className="button-spinner" aria-hidden="true" /> Leaving…</> : "Leave Group"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -653,11 +677,12 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
         open={!!removeMemberTarget}
         onOpenChange={(open) => !open && setRemoveMemberTarget(null)}
       >
-        <DialogContent size="sm" className="rounded-2xl border border-border/70">
+        <DialogContent role="alertdialog" size="sm" className="rounded-2xl border border-border/70">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold">Remove Member?</DialogTitle>
           </DialogHeader>
           <DialogBody className="py-4 min-w-0">
+            {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
             <DialogDescription className="text-secondary text-xs">
               Are you sure you want to remove{" "}
               <span className="font-semibold text-foreground">
@@ -681,7 +706,7 @@ function GroupDetailContent({ params }: { params: Promise<{ id: string }> }) {
               disabled={isPending}
               className="rounded-lg h-9 px-4 text-xs font-semibold"
             >
-              {isPending ? "Removing..." : "Remove Member"}
+              {isPending ? <><span className="button-spinner" aria-hidden="true" /> Removing…</> : "Remove Member"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -698,7 +723,7 @@ export default function GroupDetailPage({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-[50vh] items-center justify-center">
+        <div role="status" className="flex min-h-[50vh] items-center justify-center"><span className="sr-only">Loading…</span>
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       }

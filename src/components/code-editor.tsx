@@ -4,6 +4,7 @@
 
 "use client";
 
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -92,6 +93,9 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [lastSavedCode, setLastSavedCode] = useState("");
+  useUnsavedChanges(!isSubmitting && (Boolean(runtime || memory || notes) ||
+    Boolean(code.trim() && code !== STARTER_CODE[language] && code !== lastSavedCode)));
 
   function handleLanguageChange(newLang: string | null) {
     if (!newLang) return;
@@ -106,8 +110,8 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    // Enable tab indentation inside the code editor
-    if (e.key === "Tab") {
+    // Leave Tab and Shift+Tab available for keyboard navigation.
+    if (e.code === "BracketRight" && e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       const target = e.currentTarget;
       const start = target.selectionStart;
@@ -122,10 +126,12 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
     if (!code.trim()) {
-      setError("Code cannot be empty");
+      setError("Enter your solution code before submitting.");
+      form.querySelector("textarea")?.focus();
       return;
     }
 
@@ -151,10 +157,11 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || "Failed to submit code");
+        throw new Error(data.error || "The solution could not be saved. Check your code and try again.");
       }
 
-      setSuccessMsg("Submission recorded successfully!");
+      setLastSavedCode(code);
+      setSuccessMsg("Submission recorded.");
       setRuntime("");
       setMemory("");
       setNotes("");
@@ -162,7 +169,8 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
         onSubmissionCreated();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof Error ? err.message : "The submission could not be saved. Try again.");
+      form.querySelector("textarea")?.focus();
     } finally {
       setIsSubmitting(false);
     }
@@ -174,7 +182,7 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
         <CardTitle className="text-sm font-bold text-foreground">Record Solution</CardTitle>
         <div className="flex items-center gap-2">
           <Select value={language} onValueChange={handleLanguageChange}>
-            <SelectTrigger className="w-[130px] text-xs h-8 bg-tint/60 border border-border/70 rounded-lg">
+            <SelectTrigger aria-label="Language" className="w-[130px] text-xs h-8 bg-tint/60 border border-border/70 rounded-lg">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -189,39 +197,50 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setCode(STARTER_CODE[language] || "")}
-            title="Reset to starter template"
+            onClick={() => {
+              if (code === (STARTER_CODE[language] || "") || window.confirm("Replace your code with the starter template?")) {
+                setCode(STARTER_CODE[language] || "");
+              }
+            }}
+            aria-label="Reset to Starter Template"
             className="rounded-lg h-8 w-8 p-0 text-secondary hover:text-foreground"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3.5 p-0 pt-3">
+      <CardContent className="p-0 pt-3">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
         {error && (
           <div className="rounded-lg bg-[#FFDDD8] p-2.5 text-xs font-semibold text-[#B42318]">
             {error}
           </div>
         )}
-        {successMsg && (
-          <div className="flex items-center gap-2 rounded-lg bg-[#D6EEC6] p-2.5 text-xs font-semibold text-badge-solved-text">
-            <CheckCircle2 className="h-4 w-4" />
-            {successMsg}
-          </div>
-        )}
+        <div role="status" className={successMsg ? "flex items-center gap-2 rounded-lg bg-[#D6EEC6] p-2.5 text-xs font-semibold text-badge-solved-text" : "sr-only"}>
+          {successMsg && <CheckCircle2 className="h-4 w-4" />}
+          {successMsg}
+        </div>
 
         {/* Code Editor */}
         <div className="relative rounded-lg border border-[#223528] bg-[#14221A] overflow-hidden focus-within:ring-2 focus-within:ring-accent-orange/40">
           <Textarea
+            name="solution-code"
+            autoComplete="off"
+            translate="no"
+            aria-label="Solution Code"
+            aria-describedby="solution-keyboard-help"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             onKeyDown={handleKeyDown}
             rows={14}
             className="border-0 bg-transparent font-mono text-xs text-[#E8F0DF] placeholder:text-[#5B6B58] leading-relaxed focus-visible:ring-0 resize-y p-3.5"
-            placeholder="Write your solution here..."
+            placeholder="Write your solution here…"
             spellCheck={false}
           />
         </div>
+        <p id="solution-keyboard-help" className="text-xs text-secondary">
+          Press Ctrl&nbsp;+&nbsp;] to indent. Tab moves to the next field.
+        </p>
 
         {/* Submission Metadata */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -230,8 +249,10 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
               Runtime (optional)
             </Label>
             <Input
+              name="runtime"
+              autoComplete="off"
               id="runtime"
-              placeholder="e.g. 48ms"
+              placeholder="e.g. 48 ms…"
               value={runtime}
               onChange={(e) => setRuntime(e.target.value)}
               className="text-xs h-8 bg-tint/60 border border-border/70 rounded-lg font-mono tabular-nums"
@@ -242,8 +263,10 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
               Memory (optional)
             </Label>
             <Input
+              name="memory"
+              autoComplete="off"
               id="memory"
-              placeholder="e.g. 17.2MB"
+              placeholder="e.g. 17.2 MB…"
               value={memory}
               onChange={(e) => setMemory(e.target.value)}
               className="text-xs h-8 bg-tint/60 border border-border/70 rounded-lg font-mono tabular-nums"
@@ -259,7 +282,7 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
                 if (v) setMarkStatus(v as "ATTEMPTED" | "SOLVED" | "REVISIT");
               }}
             >
-              <SelectTrigger className="text-xs h-8 bg-tint/60 border border-border/70 rounded-lg">
+              <SelectTrigger id="status" className="text-xs h-8 bg-tint/60 border border-border/70 rounded-lg">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -276,8 +299,10 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
             Submission Notes
           </Label>
           <Input
+            name="submission-notes"
+            autoComplete="off"
             id="sub-notes"
-            placeholder="Key insights, time/space complexity O(n), edge cases..."
+            placeholder="Key insights, time/space complexity O(n), edge cases…"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="text-xs h-8 bg-tint/60 border border-border/70 rounded-lg"
@@ -286,8 +311,7 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
 
         <div className="flex justify-end pt-1">
           <Button
-            type="button"
-            onClick={handleSubmit}
+            type="submit"
             disabled={isSubmitting}
             size="sm"
             className="rounded-lg h-9 font-semibold text-xs"
@@ -295,7 +319,7 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
             {isSubmitting ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Submitting...
+                Submitting…
               </>
             ) : (
               <>
@@ -305,6 +329,7 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
             )}
           </Button>
         </div>
+        </form>
       </CardContent>
     </Card>
   );

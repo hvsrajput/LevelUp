@@ -9,9 +9,9 @@ import { ArrowLeft } from "lucide-react";
 export default function EditProblemNotFound() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 text-center">
-      <h2 className="text-2xl font-bold tracking-tight text-foreground">
+      <h1 className="text-2xl font-bold tracking-tight text-foreground">
         Problem Not Found
-      </h2>
+      </h1>
       <p className="mt-2 text-sm text-secondary">
         The problem you are trying to edit does not exist or you do not have permission to view it.
       </p>

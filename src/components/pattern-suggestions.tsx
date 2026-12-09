@@ -57,6 +57,7 @@ export function PatternSuggestions({
           variant="ghost"
           size="sm"
           onClick={onDismiss}
+          aria-label="Dismiss Suggestions"
           className="h-7 w-7 p-0 rounded-md text-secondary hover:text-foreground"
         >
           <X className="h-4 w-4" />
@@ -82,9 +83,9 @@ export function PatternSuggestions({
         {/* 1. Suggested Topics */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-semibold text-foreground">
+            <h3 className="text-xs font-semibold text-foreground">
               Suggested Topics ({suggestions.suggestedTopics.length})
-            </h4>
+            </h3>
             {pendingTopics.length > 1 && (
               <Button
                 type="button"
@@ -129,9 +130,9 @@ export function PatternSuggestions({
 
         {/* 2. Candidate Approaches */}
         <div className="space-y-1.5">
-          <h4 className="text-xs font-semibold text-foreground">
+          <h3 className="text-xs font-semibold text-foreground">
             Candidate Approaches ({suggestions.candidateApproaches.length})
-          </h4>
+          </h3>
           <div className="space-y-2">
             {suggestions.candidateApproaches.map((approach, idx) => (
               <div
@@ -180,9 +181,9 @@ export function PatternSuggestions({
         {/* 3. Progressive Hints */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-semibold text-foreground">
+            <h3 className="text-xs font-semibold text-foreground">
               Progressive Hints ({suggestions.progressiveHints.length})
-            </h4>
+            </h3>
             {pendingHints.length > 1 && (
               <Button
                 type="button"

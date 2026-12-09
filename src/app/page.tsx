@@ -11,11 +11,11 @@ export default function HomePage() {
       {/* Hero */}
       <section className="mx-auto flex max-w-4xl flex-col items-center gap-6 px-4 py-20 sm:py-24 text-center">
         <div className="inline-flex items-center rounded-full border border-border/70 bg-tint px-3.5 py-1 font-mono text-xs font-semibold text-secondary">
-          AI-powered DSA practice tracker
+          AI-powered <span translate="no">DSA</span> practice tracker
         </div>
 
         <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl md:text-6xl text-foreground">
-          Level Up Your
+          <span translate="no">Level Up</span> Your
           <br />
           <span className="text-primary">DSA Skills</span>
         </h1>
@@ -28,10 +28,10 @@ export default function HomePage() {
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <Button asChild size="default" className="rounded-lg h-10 px-5 font-semibold text-xs shadow-xs">
-            <Link href="/problems">Get Started</Link>
+            <Link href="/problems">Open My Problems</Link>
           </Button>
           <Button asChild variant="outline" size="default" className="rounded-lg h-10 px-5 font-semibold text-xs bg-card border-border/70 hover:bg-tint">
-            <Link href="#features">Learn More</Link>
+            <Link href="#features">Explore Level Up Features</Link>
           </Button>
         </div>
       </section>
@@ -39,8 +39,10 @@ export default function HomePage() {
       {/* Features */}
       <section
         id="features"
+        aria-labelledby="features-title"
         className="mx-auto grid max-w-5xl grid-cols-1 gap-4 sm:gap-6 px-4 pb-24 md:grid-cols-3"
       >
+        <h2 id="features-title" className="sr-only">Level Up Features</h2>
         <FeatureCard
           title="Track Everything"
           description="Log problems with difficulty, topics, test cases, code submissions, and personal notes. Filter and search across your entire practice history."

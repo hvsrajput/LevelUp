@@ -29,9 +29,13 @@ import {
 } from "lucide-react";
 import type { WeeklyChallengeProblemView } from "@/lib/catalog/weekly-challenge";
 
+import { useUrlValue } from "@/lib/use-url-value";
+
 function CatalogContent() {
-  const [search, setSearch] = useState("");
-  const [difficulty, setDifficulty] = useState("all");
+  const [search, setSearch] = useUrlValue("search", "");
+  const [difficulty, setDifficulty] = useUrlValue("difficulty", "all", ["all", "EASY", "MEDIUM", "HARD"]);
+  const [loadError, setLoadError] = useState("");
+  const [retry, setRetry] = useState(0);
 
   const [label, setLabel] = useState<string>("Weekly Challenges · 14 challenges");
   const [note, setNote] = useState<string | null>(null);
@@ -46,9 +50,11 @@ function CatalogContent() {
     async function fetchCatalog(isInitial = false) {
       if (isInitial) {
         setIsLoading(true);
+        setLoadError("");
       }
       try {
         const res = await fetch("/api/catalog");
+        if (!res.ok) throw new Error("Catalog unavailable");
         if (res.ok && !ignore) {
           const json = await res.json();
           const items: WeeklyChallengeProblemView[] = json.problems || [];
@@ -67,7 +73,7 @@ function CatalogContent() {
           }
         }
       } catch {
-        // ignore
+        if (!ignore) setLoadError("The catalog could not be loaded. Try again.");
       } finally {
         if (!ignore && isInitial) {
           setIsLoading(false);
@@ -83,7 +89,7 @@ function CatalogContent() {
         clearTimeout(timeoutId);
       }
     };
-  }, []);
+  }, [retry]);
 
   // Filter challenges locally by search and difficulty
   const filteredChallenges = useMemo(() => {
@@ -134,6 +140,7 @@ function CatalogContent() {
         </div>
       </div>
 
+      <span role="status" className="sr-only">{note || (isLoading ? "Loading the catalog…" : `${filteredChallenges.length} challenges found`)}</span>
       {note && (
         <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-tint/40 p-3 text-xs text-secondary">
           <Info className="h-4 w-4 shrink-0 text-primary" />
@@ -146,16 +153,20 @@ function CatalogContent() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-secondary" />
           <Input
-            placeholder="Filter this week's 14 problems by title or topic..."
+            name="search-catalog"
+            autoComplete="off"
+            aria-label="Search Catalog"
+            type="search"
+            placeholder="Filter this week's 14 problems by title or topic…"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value, true)}
             className="pl-9 text-xs bg-tint/60 border border-border/70 rounded-lg h-9"
           />
         </div>
 
         <div className="w-[140px]">
           <Select value={difficulty} onValueChange={(val) => val && setDifficulty(val)}>
-            <SelectTrigger className="h-9 bg-tint/60 border border-border/70 rounded-lg text-xs">
+            <SelectTrigger aria-label="Difficulty" className="h-9 bg-tint/60 border border-border/70 rounded-lg text-xs">
               <SelectValue placeholder="Difficulty" />
             </SelectTrigger>
             <SelectContent>
@@ -185,12 +196,14 @@ function CatalogContent() {
             </div>
           ))}
         </div>
+      ) : loadError ? (
+        <Card><p>{loadError}</p><Button onClick={() => setRetry((value) => value + 1)}>Retry Loading Catalog</Button></Card>
       ) : filteredChallenges.length === 0 ? (
         <Card className="rounded-xl border border-dashed border-border/80 bg-card/60 p-6 sm:p-8 text-left">
           <CardContent className="flex flex-col items-start space-y-1 p-0">
-            <h3 className="text-base font-bold text-foreground">No challenges match your filter</h3>
+            <h2 className="text-base font-bold text-foreground">{challenges.length ? "No Challenges Match Your Filters" : "No Challenges Available Yet"}</h2>
             <p className="text-xs text-secondary max-w-sm">
-              Try clearing your search query or switching difficulty filters.
+              {challenges.length ? "Clear your search or choose another difficulty." : "Check back for this week’s challenges."}
             </p>
           </CardContent>
         </Card>
@@ -265,11 +278,11 @@ function ChallengeCard({ problem: p }: { problem: WeeklyChallengeProblemView }) 
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             {p.leetcodeQuestionId != null && (
-              <span className="text-[11px] font-mono font-bold text-secondary mr-1.5">
+              <span translate="no" className="text-[11px] font-mono font-bold text-secondary mr-1.5">
                 #{p.leetcodeQuestionId}
               </span>
             )}
-            <h3 className="text-sm font-bold leading-snug text-foreground inline">
+            <h3 className="text-sm font-bold leading-snug text-foreground inline [overflow-wrap:anywhere]">
               {p.title}
             </h3>
           </div>
@@ -349,7 +362,7 @@ export default function CatalogPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-[50vh] items-center justify-center">
+        <div role="status" className="flex min-h-[50vh] items-center justify-center"><span className="sr-only">Loading…</span>
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       }

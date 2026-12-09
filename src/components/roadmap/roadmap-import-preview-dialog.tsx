@@ -568,7 +568,7 @@ function RoadmapImportPreviewModalContent({
         <DialogHeader>
           <DialogTitle className="text-xl font-bold text-foreground">
             {step === "checking"
-              ? "Checking problems with LeetCode..."
+              ? "Checking problems with LeetCode…"
               : step === "importing"
               ? "Importing LeetCode problems..."
               : step === "result"
@@ -585,7 +585,8 @@ function RoadmapImportPreviewModalContent({
         </DialogHeader>
 
         {/* Scrollable Body */}
-        <DialogBody className="space-y-6 py-4">
+        <p role="status" className="sr-only">{step === "checking" ? `Checked ${checkingProgress.current} of ${checkingProgress.total} questions.` : step === "importing" ? `Imported ${importingProgress.current} of ${importingProgress.total} questions.` : step === "result" ? "Roadmap created." : ""}</p>
+      <DialogBody className="space-y-6 py-4">
           {/* Step: Checking Progress */}
           {step === "checking" && (
             <div className="py-12 flex flex-col items-center justify-center space-y-4 text-center">
@@ -598,16 +599,10 @@ function RoadmapImportPreviewModalContent({
                   Checking canonical numbers, titles, and difficulty via LeetCode with 24-hour database caching.
                 </p>
               </div>
-              <div className="w-full max-w-md bg-tint rounded-full h-2 overflow-hidden border border-border/60">
+              <div aria-hidden="true" className="w-full max-w-md bg-tint rounded-full h-2 overflow-hidden border border-border/60">
                 <div
-                  className="bg-primary h-full transition-all duration-300"
-                  style={{
-                    width: `${
-                      checkingProgress.total > 0
-                        ? Math.round((checkingProgress.current / checkingProgress.total) * 100)
-                        : 0
-                    }%`,
-                  }}
+                  className="bg-primary h-full origin-left w-full transition-transform duration-300"
+                  style={{ transform: `scaleX(${checkingProgress.total > 0 ? checkingProgress.current / checkingProgress.total : 0})` }}
                 />
               </div>
             </div>
@@ -626,16 +621,10 @@ function RoadmapImportPreviewModalContent({
                   Adding LeetCode problem details to your tracker.
                 </p>
               </div>
-              <div className="w-full max-w-md bg-tint rounded-full h-2 overflow-hidden border border-border/60">
+              <div aria-hidden="true" className="w-full max-w-md bg-tint rounded-full h-2 overflow-hidden border border-border/60">
                 <div
-                  className="bg-primary h-full transition-all duration-300"
-                  style={{
-                    width: `${
-                      importingProgress.total > 0
-                        ? Math.round((importingProgress.current / importingProgress.total) * 100)
-                        : 0
-                    }%`,
-                  }}
+                  className="bg-primary h-full origin-left w-full transition-transform duration-300"
+                  style={{ transform: `scaleX(${importingProgress.total > 0 ? importingProgress.current / importingProgress.total : 0})` }}
                 />
               </div>
             </div>
@@ -678,7 +667,7 @@ function RoadmapImportPreviewModalContent({
                 <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs space-y-2">
                   <span className="font-semibold text-destructive flex items-center gap-1.5">
                     <AlertCircle className="h-4 w-4" />
-                    Some problems failed to fetch (kept as custom entries):
+                    Review these questions in your roadmap. Level Up kept them as custom entries:
                   </span>
                   <ul className="list-disc pl-5 text-secondary space-y-0.5">
                     {report.failed.map((f) => (
@@ -745,7 +734,7 @@ function RoadmapImportPreviewModalContent({
               </div>
 
               {/* Problem List Grouped by Week and Day */}
-              <div className="space-y-6">
+              <div className="virtual-list space-y-6">
                 {Array.from(groupedWeeks.entries()).map(([weekNum, dayMap]) => (
                   <div key={weekNum} className="space-y-3 border-b border-border/40 pb-5 last:border-b-0">
                     <h3 className="text-xs font-bold tracking-tight text-foreground uppercase flex items-center gap-2">
@@ -756,9 +745,9 @@ function RoadmapImportPreviewModalContent({
                     <div className="space-y-3">
                       {Array.from(dayMap.entries()).map(([dayNum, dayItems]) => (
                         <div key={dayNum} className="space-y-2 rounded-xl bg-tint/20 border border-border/50 p-3">
-                          <span className="text-[11px] font-semibold text-secondary">
+                          <h4 className="text-[11px] font-semibold text-secondary">
                             Day {dayNum} ({dayItems.length} problem{dayItems.length === 1 ? "" : "s"})
-                          </span>
+                          </h4>
 
                           <div className="space-y-2">
                             {dayItems.map((item) => (
@@ -776,10 +765,12 @@ function RoadmapImportPreviewModalContent({
                                   <div className="flex items-start gap-3 min-w-0">
                                     {item.status === "to-import" ? (
                                       <input
+                                        id={`select-${item.id}`}
+                                        name="selected-problem"
                                         type="checkbox"
                                         checked={item.selectedForImport}
                                         onChange={() => handleToggleSelect(item.id)}
-                                        className="h-4 w-4 mt-0.5 rounded border-border text-primary focus:ring-primary/40 shrink-0 cursor-pointer"
+                                        className="h-4 w-4 mt-0.5 rounded border-border text-primary focus-visible:ring-ring shrink-0 cursor-pointer"
                                       />
                                     ) : (
                                       <div className="w-4 h-4 mt-0.5 shrink-0" />
@@ -788,13 +779,13 @@ function RoadmapImportPreviewModalContent({
                                     <div className="min-w-0 space-y-1">
                                       <div className="flex items-center gap-2 flex-wrap">
                                         {item.leetcodeQuestionId != null && (
-                                          <span className="font-mono text-xs font-bold text-secondary">
+                                          <span translate="no" className="font-mono text-xs font-bold text-secondary">
                                             #{item.leetcodeQuestionId}
                                           </span>
                                         )}
-                                        <span className="text-xs font-bold text-foreground truncate">
+                                        <label htmlFor={item.status === "to-import" ? `select-${item.id}` : undefined} className="text-xs font-bold text-foreground [overflow-wrap:anywhere]">
                                           {item.resolvedTitle || item.inputTitle}
-                                        </span>
+                                        </label>
                                       </div>
 
                                       {/* Difficulty & Details */}
@@ -890,7 +881,7 @@ function RoadmapImportPreviewModalContent({
                                           onClick={() => handleSelectCandidate(item.id, c)}
                                           className="text-xs px-2.5 py-1 rounded-lg border border-border/70 bg-card hover:bg-tint hover:border-foreground/30 font-medium text-foreground transition-colors flex items-center gap-1.5"
                                         >
-                                          <span className="font-mono text-[11px] text-secondary font-bold">
+                                          <span translate="no" className="font-mono text-[11px] text-secondary font-bold">
                                             #{c.questionNumber}
                                           </span>
                                           <span>{c.title}</span>
@@ -941,7 +932,7 @@ function RoadmapImportPreviewModalContent({
           {step === "result" ? (
             <div className="w-full flex justify-end">
               <Button type="button" size="sm" onClick={handleFinish} className="rounded-xl font-semibold text-xs h-9">
-                View Roadmap
+                Close and View Roadmap
                 <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
               </Button>
             </div>
@@ -968,7 +959,7 @@ function RoadmapImportPreviewModalContent({
                     disabled={step === "checking" || step === "importing"}
                     className="rounded-xl font-semibold text-xs h-9 border-border/70"
                   >
-                    Create without LeetCode import
+                    Create Without LeetCode Import
                   </Button>
                 )}
 

@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useDeferredValue, useState, useEffect, useMemo } from "react";
+import { useUrlValue } from "@/lib/use-url-value";
+import { confirmDiscardChanges, useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import {
   Dialog,
   DialogBody,
@@ -78,7 +80,7 @@ function CustomRoadmapBuilderModal({
   initialDraft,
   existingActiveRoadmap = false,
 }: CustomRoadmapBuilderProps) {
-  const [mode, setMode] = useState<"form" | "paste">("form");
+  const [mode, setMode] = useUrlValue("builder", "form", ["form", "paste"]);
   const [title, setTitle] = useState(() => initialDraft?.title || "Custom Roadmap");
   const [weeks, setWeeks] = useState<WeekDraft[]>(() => {
     if (initialDraft?.weeks && initialDraft.weeks.length > 0) {
@@ -114,6 +116,14 @@ function CustomRoadmapBuilderModal({
     }
     return EXAMPLE_PASTE_TEXT;
   });
+  const [baseline] = useState(() => ({ title, weeks, pasteText }));
+  const dirty = baseline.title !== title || baseline.weeks !== weeks || baseline.pasteText !== pasteText;
+  useUnsavedChanges(dirty);
+  const closeBuilder = () => {
+    if (confirmDiscardChanges(dirty)) onOpenChange(false);
+  };
+  const deferredText = useDeferredValue(pasteText);
+  const parsedText = useMemo(() => parseRoadmapText(deferredText, title), [deferredText, title]);
   const [collapsedWeeks, setCollapsedWeeks] = useState<Record<number, boolean>>({});
   const [showHelp, setShowHelp] = useState(false);
   const [showConfirmArchive, setShowConfirmArchive] = useState(false);
@@ -122,6 +132,8 @@ function CustomRoadmapBuilderModal({
   // Resolution state
   const [resolvedDraft, setResolvedDraft] = useState<ResolvedDraft | null>(null);
   const [isResolving, setIsResolving] = useState(false);
+  const [resolutionError, setResolutionError] = useState(false);
+  const [resolutionAttempt, setResolutionAttempt] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
 
@@ -130,15 +142,14 @@ function CustomRoadmapBuilderModal({
     if (mode === "form") {
       return { title, weeks };
     } else {
-      const parsed = parseRoadmapText(pasteText, title);
-      return parsed.draft;
+      return parsedText.draft;
     }
-  }, [mode, title, weeks, pasteText]);
+  }, [mode, title, weeks, parsedText]);
 
   // Current issues in memory
   const currentIssues: Issue[] = useMemo(() => {
     if (mode === "paste") {
-      return parseRoadmapText(pasteText, title).issues;
+      return parsedText.issues;
     } else {
       // Validate form draft
       const issues: Issue[] = [];
@@ -187,7 +198,7 @@ function CustomRoadmapBuilderModal({
             if (seenProblems.has(key)) {
               issues.push({
                 type: "warning",
-                message: `Duplicate problem "${q.title}" skipped in week ${w.weekNumber}.`,
+                message: `Skipped duplicate problem “${q.title}” in week ${w.weekNumber}.`,
               });
             } else {
               seenProblems.add(key);
@@ -199,38 +210,41 @@ function CustomRoadmapBuilderModal({
 
       return issues;
     }
-  }, [mode, title, weeks, pasteText]);
+  }, [mode, weeks, parsedText]);
 
-  const hasBlockingErrors = currentIssues.some((i) => i.type === "error");
 
   // Debounced live resolution API call
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setIsResolving(true);
+      setResolutionError(false);
       try {
         const body = mode === "paste" ? { text: pasteText, title } : { draft: currentDraft };
         const res = await fetch("/api/roadmap/custom/resolve", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
+          signal: controller.signal,
         });
-        if (res.ok && !ignore) {
-          const json = await res.json();
-          setResolvedDraft(json.resolved);
-        }
+        if (!res.ok) throw new Error("Roadmap resolution unavailable");
+        const json = await res.json();
+        if (!controller.signal.aborted) setResolvedDraft(json.resolved);
       } catch {
-        // ignore resolution error
+        if (!controller.signal.aborted) {
+          setResolutionError(true);
+          setResolvedDraft(null);
+        }
       } finally {
-        if (!ignore) setIsResolving(false);
+        if (!controller.signal.aborted) setIsResolving(false);
       }
     }, 350);
 
     return () => {
-      ignore = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [mode, currentDraft, pasteText, title]);
+  }, [mode, currentDraft, pasteText, title, resolutionAttempt]);
 
   // Mode switching
   const handleSwitchMode = (targetMode: "form" | "paste") => {
@@ -266,6 +280,8 @@ function CustomRoadmapBuilderModal({
 
   const handleRemoveWeek = (weekNum: number) => {
     if (weeks.length <= 1) return;
+    const week = weeks.find((item) => item.weekNumber === weekNum);
+    if (week && (week.title || week.days.length) && !window.confirm(`Remove Week ${weekNum} and its questions?`)) return;
     setWeeks(weeks.filter((w) => w.weekNumber !== weekNum));
   };
 
@@ -368,13 +384,21 @@ function CustomRoadmapBuilderModal({
   // Save handler: validates blocking errors and opens Roadmap Import Preview
   const handleSave = () => {
     setSaveError(null);
-    if (hasBlockingErrors) {
-      setSaveError("Please resolve all blocking errors before creating the roadmap.");
+    const latest = mode === "paste" ? parseRoadmapText(pasteText, title) : { draft: currentDraft, issues: currentIssues };
+    if (latest.issues.some((issue) => issue.type === "error")) {
+      setSaveError("Fix the highlighted issues before creating the roadmap.");
+      requestAnimationFrame(() => document.getElementById(mode === "paste" ? "custom-roadmap-text" : "roadmap-issues")?.focus());
+      return;
+    }
+
+    if (!latest.draft.weeks.some((week) => week.days.some((day) => day.questions.length))) {
+      setSaveError("Add at least one question before creating the roadmap.");
       return;
     }
 
     if (existingActiveRoadmap && !showConfirmArchive) {
       setShowConfirmArchive(true);
+      requestAnimationFrame(() => document.getElementById("roadmap-archive-confirm")?.focus());
       return;
     }
 
@@ -383,7 +407,7 @@ function CustomRoadmapBuilderModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => next ? onOpenChange(true) : closeBuilder()}>
       <DialogContent size="xl" className="rounded-2xl border border-border/80 bg-card shadow-2xl">
         {/* Header */}
         <DialogHeader className="p-5 md:p-6 border-b border-border/60 bg-tint/20">
@@ -404,6 +428,7 @@ function CustomRoadmapBuilderModal({
                 size="sm"
                 variant={mode === "form" ? "default" : "ghost"}
                 onClick={() => handleSwitchMode("form")}
+                aria-pressed={mode === "form"}
                 className="h-7 px-2.5 text-xs font-semibold gap-1.5 rounded-md"
               >
                 <FileText className="h-3.5 w-3.5" />
@@ -414,6 +439,7 @@ function CustomRoadmapBuilderModal({
                 size="sm"
                 variant={mode === "paste" ? "default" : "ghost"}
                 onClick={() => handleSwitchMode("paste")}
+                aria-pressed={mode === "paste"}
                 className="h-7 px-2.5 text-xs font-semibold gap-1.5 rounded-md"
               >
                 <Code2 className="h-3.5 w-3.5" />
@@ -425,13 +451,16 @@ function CustomRoadmapBuilderModal({
           {/* Roadmap Name Input */}
           <div className="mt-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
             <div className="flex-1">
-              <label className="text-xs font-semibold text-secondary uppercase tracking-wider block mb-1">
+              <label htmlFor="custom-roadmap-title" className="text-xs font-semibold text-secondary uppercase tracking-wider block mb-1">
                 Roadmap Title
               </label>
               <Input
+                name="roadmap-title"
+                autoComplete="off"
+                id="custom-roadmap-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. 8-Week High-Yield Interview Prep"
+                placeholder="e.g. 8-Week High-Yield Interview Prep…"
                 className="h-9 text-xs rounded-lg bg-tint/60 border-border/70"
                 maxLength={200}
               />
@@ -469,9 +498,9 @@ function CustomRoadmapBuilderModal({
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="h-4 w-4 text-[#8F4A0B] shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
-                  <h4 className="text-xs font-bold text-foreground">
+                  <h3 id="roadmap-archive-confirm" tabIndex={-1} className="text-xs font-bold text-foreground">
                     Replace Active Roadmap?
-                  </h4>
+                  </h3>
                   <p className="text-xs text-secondary">
                     You currently have an active roadmap. Saving this new custom roadmap will
                     set your existing roadmap to inactive (it will not be deleted). Do you want
@@ -511,7 +540,7 @@ function CustomRoadmapBuilderModal({
                 return (
                   <div
                     key={week.weekNumber}
-                    className="rounded-xl border border-border/70 bg-card shadow-xs overflow-hidden transition-all"
+                    className="rounded-xl border border-border/70 bg-card shadow-xs overflow-hidden transition-colors"
                   >
                     {/* Week Header Card */}
                     <div className="flex items-center justify-between p-3 sm:p-3.5 bg-tint/30 border-b border-border/60">
@@ -520,11 +549,14 @@ function CustomRoadmapBuilderModal({
                           Week {week.weekNumber}
                         </span>
                         <Input
+                          name="week-focus"
+                          autoComplete="off"
+                          aria-label={`Week ${week.weekNumber} Focus`}
                           value={week.title || ""}
                           onChange={(e) =>
                             handleWeekTitleChange(week.weekNumber, e.target.value)
                           }
-                          placeholder="Optional week focus (e.g. Arrays & Hashing)"
+                          placeholder="Optional week focus (e.g. Arrays & Hashing)…"
                           className="h-8 text-xs bg-tint/60 border-border/70 max-w-sm rounded-lg"
                         />
                       </div>
@@ -536,7 +568,8 @@ function CustomRoadmapBuilderModal({
                           size="sm"
                           onClick={() => toggleWeekCollapse(week.weekNumber)}
                           className="h-8 w-8 p-0 rounded-lg text-secondary hover:text-foreground"
-                          aria-label="Toggle week"
+                          aria-label={`Toggle Week ${week.weekNumber}`}
+                            aria-expanded={!isCollapsed}
                         >
                           {isCollapsed ? (
                             <ChevronDown className="h-4 w-4" />
@@ -551,7 +584,7 @@ function CustomRoadmapBuilderModal({
                             size="sm"
                             onClick={() => handleRemoveWeek(week.weekNumber)}
                             className="h-8 w-8 p-0 text-destructive hover:text-destructive/80 rounded-lg"
-                            aria-label="Remove week"
+                            aria-label={`Remove Week ${week.weekNumber}`}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -587,6 +620,9 @@ function CustomRoadmapBuilderModal({
                               </div>
 
                               <Input
+                                name="day-topic"
+                                autoComplete="off"
+                                aria-label={`Week ${week.weekNumber}, Day ${dayNum} Topic`}
                                 value={dayDraft?.title || ""}
                                 onChange={(e) =>
                                   handleDayTitleChange(
@@ -595,11 +631,14 @@ function CustomRoadmapBuilderModal({
                                     e.target.value
                                   )
                                 }
-                                placeholder="Day topic (optional)"
+                                placeholder="Day topic (optional)…"
                                 className="h-6 text-xs px-2 rounded-md bg-tint/40 border-border/60"
                               />
 
                               <Textarea
+                                name="day-questions"
+                                autoComplete="off"
+                                aria-label={`Week ${week.weekNumber}, Day ${dayNum} Questions`}
                                 value={dayText}
                                 onChange={(e) =>
                                   handleDayTextChange(
@@ -636,7 +675,7 @@ function CustomRoadmapBuilderModal({
               {/* Left Column: Editor & Controls */}
               <div className="space-y-2.5 min-w-0">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-foreground">
+                  <label htmlFor="custom-roadmap-text" className="text-xs font-bold text-foreground">
                     Structured Text Input
                   </label>
                   <div className="flex items-center gap-2">
@@ -677,6 +716,11 @@ function CustomRoadmapBuilderModal({
                 )}
 
                 <Textarea
+                  name="structured-roadmap-text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  translate="no"
+                  id="custom-roadmap-text"
                   value={pasteText}
                   onChange={(e) => setPasteText(e.target.value)}
                   rows={18}
@@ -699,7 +743,7 @@ function CustomRoadmapBuilderModal({
                   )}
                 </div>
 
-                <div className="rounded-lg border border-border/70 bg-tint/20 p-3 max-h-[440px] overflow-y-auto space-y-2.5">
+                <div className="rounded-lg border border-border/70 bg-tint/20 p-3 max-h-[440px] overflow-y-auto overscroll-contain space-y-2.5">
                   {renderPreviewTree(resolvedDraft, handleAcceptSuggestion)}
                 </div>
               </div>
@@ -719,11 +763,20 @@ function CustomRoadmapBuilderModal({
             </div>
           )}
 
+          {resolutionError && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-sm text-destructive">The roadmap preview could not be refreshed.</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setResolutionAttempt((attempt) => attempt + 1)}>
+                Retry Preview
+              </Button>
+            </div>
+          )}
           {/* Issues List */}
+          <p role="status" className="sr-only">{isResolving ? "Checking roadmap questions…" : currentIssues.length ? `${currentIssues.length} roadmap issues.` : resolvedDraft ? "Roadmap preview updated." : ""}</p>
           {currentIssues.length > 0 && (
-            <div className="space-y-1.5">
-              <h4 className="text-xs font-bold text-foreground">Issues Log ({currentIssues.length})</h4>
-              <div className="space-y-1 max-h-36 overflow-y-auto">
+            <div id="roadmap-issues" tabIndex={-1} className="space-y-1.5">
+              <h3 className="text-xs font-bold text-foreground">Issues Log ({currentIssues.length})</h3>
+              <div className="virtual-list space-y-1 max-h-36 overflow-y-auto overscroll-contain">
                 {currentIssues.map((issue, idx) => (
                   <div
                     key={idx}
@@ -781,7 +834,7 @@ function CustomRoadmapBuilderModal({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => onOpenChange(false)}
+              onClick={closeBuilder}
               className="h-9 px-4 rounded-lg text-xs"
             >
               Cancel
@@ -789,7 +842,7 @@ function CustomRoadmapBuilderModal({
             <Button
               type="button"
               onClick={handleSave}
-              disabled={hasBlockingErrors || previewDialogOpen || (resolvedDraft?.totals.questions || 0) === 0}
+              disabled={previewDialogOpen}
               className="h-9 px-4 rounded-lg text-xs font-semibold gap-1.5"
             >
               Create Roadmap
@@ -801,7 +854,7 @@ function CustomRoadmapBuilderModal({
       <RoadmapImportPreviewDialog
         open={previewDialogOpen}
         onOpenChange={setPreviewDialogOpen}
-        customDraft={currentDraft}
+        customDraft={previewDialogOpen && mode === "paste" ? parseRoadmapText(pasteText, title).draft : currentDraft}
         localResolved={resolvedDraft}
         onCompleted={(roadmap) => {
           onRoadmapSaved(roadmap);
@@ -826,7 +879,7 @@ function renderPreviewTree(
   }
 
   return (
-    <div className="space-y-2.5">
+    <div className="virtual-list space-y-2.5">
       {resolved.weeks.map((week) => (
         <div
           key={week.weekNumber}
@@ -857,7 +910,7 @@ function renderPreviewTree(
                       className="flex flex-col gap-1 p-2 rounded-md bg-tint/40 text-xs border border-border/40"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-foreground truncate">
+                        <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">
                           {q.title}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">

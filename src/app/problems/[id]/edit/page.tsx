@@ -55,7 +55,7 @@ export default async function EditProblemPage({
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 lg:px-8">
       {notice && (
-        <div className="mb-5 flex items-center gap-2 rounded-lg bg-[#D6EEC6] p-3 text-xs font-semibold text-badge-solved-text border border-badge-solved-text/20">
+        <div role="status" className="mb-5 flex items-center gap-2 rounded-lg bg-[#D6EEC6] p-3 text-xs font-semibold text-badge-solved-text border border-badge-solved-text/20">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-badge-solved-text" />
           <span>{notice}</span>
         </div>
@@ -63,7 +63,7 @@ export default async function EditProblemPage({
 
       <div className="mb-6">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Edit Problem</h1>
-        <p className="mt-1 text-xs text-secondary">
+        <p className="mt-1 text-xs text-secondary [overflow-wrap:anywhere]">
           Update &ldquo;{problem.title}&rdquo;
         </p>
       </div>

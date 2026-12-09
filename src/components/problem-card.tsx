@@ -55,19 +55,12 @@ export function ProblemCard({ problem }: ProblemCardProps) {
 
   return (
     <div className="relative h-full group">
-      {/* Card link for clicking anywhere on the card to open detail page */}
-      <Link
-        href={`/problems/${problem.id}`}
-        className="absolute inset-0 z-0 rounded-xl"
-        aria-label={`View problem ${problem.title}`}
-      />
-
       <Card className="h-full rounded-xl bg-card p-4 border border-border/70 transition-colors duration-150 motion-reduce:transition-none group-hover:border-primary/50 flex flex-col justify-between pointer-events-none">
         <div>
           <CardHeader className="p-0 pb-2.5">
             <div className="flex items-start justify-between gap-2">
-              <CardTitle className="line-clamp-1 text-sm font-bold text-foreground group-hover:text-primary transition-colors duration-150 pointer-events-auto">
-                <Link href={`/problems/${problem.id}`} className="relative z-10">
+              <CardTitle className="min-w-0 break-words text-sm font-bold text-foreground group-hover:text-primary transition-colors duration-150 pointer-events-auto">
+                <Link href={`/problems/${problem.id}`} className="after:absolute after:inset-0 after:rounded-xl after:content-['']">
                   {problem.title}
                 </Link>
               </CardTitle>
@@ -79,8 +72,7 @@ export function ProblemCard({ problem }: ProblemCardProps) {
                     href={leetcodeUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    aria-label="Open on LeetCode"
+                    aria-label={`Open ${problem.title} on LeetCode`}
                     title="Open on LeetCode"
                     className="relative z-10 flex h-6 w-6 items-center justify-center rounded-md bg-tint/80 text-secondary hover:text-foreground hover:bg-tint transition-colors border border-border/40"
                   >
@@ -115,6 +107,7 @@ export function ProblemCard({ problem }: ProblemCardProps) {
               {problem.source === "LEETCODE" && (
                 <Badge
                   variant="outline"
+                  translate="no"
                   className="bg-tint/70 text-text-secondary border-border/40 text-xs px-2 py-0.5 rounded-md font-medium"
                 >
                   LeetCode
@@ -124,7 +117,8 @@ export function ProblemCard({ problem }: ProblemCardProps) {
               {problem.timeComplexity && (
                 <Badge
                   variant="outline"
-                  className="font-mono text-xs tabular-nums bg-tint/60 text-text-secondary border-border/40 px-2 py-0.5 rounded-md"
+                  translate="no"
+                  className="max-w-full whitespace-normal [overflow-wrap:anywhere] font-mono text-xs tabular-nums bg-tint/60 text-text-secondary border-border/40 px-2 py-0.5 rounded-md"
                 >
                   {problem.timeComplexity}
                 </Badge>
@@ -134,7 +128,7 @@ export function ProblemCard({ problem }: ProblemCardProps) {
                 <Badge
                   key={topic.name}
                   variant="outline"
-                  className="bg-tint/60 text-text-secondary border-border/40 text-xs px-2 py-0.5 rounded-md font-medium"
+                  className="max-w-full whitespace-normal [overflow-wrap:anywhere] bg-tint/60 text-text-secondary border-border/40 text-xs px-2 py-0.5 rounded-md font-medium"
                 >
                   {topic.name}
                 </Badge>

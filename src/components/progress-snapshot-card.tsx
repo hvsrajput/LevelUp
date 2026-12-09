@@ -4,6 +4,7 @@
 
 "use client";
 
+import { formatDays, formatPercent } from "@/lib/display-format";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,30 +28,44 @@ interface ProgressSnapshotResponse {
 export function ProgressSnapshotCard() {
   const [data, setData] = useState<ProgressSnapshotResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let ignore = false;
-    fetch("/api/progress-snapshot")
-      .then((res) => (res.ok ? res.json() : null))
+    const controller = new AbortController();
+    const load = async () => {
+      setIsLoading(true);
+      setLoadError(false);
+      return fetch("/api/progress-snapshot", { signal: controller.signal })
+      .then((res) => { if (!res.ok) throw new Error("Request failed"); return res.json(); })
       .then((json: ProgressSnapshotResponse | null) => {
         if (!ignore && json) {
           setData(json);
         }
       })
-      .catch(() => {})
+      .catch(() => { if (!ignore) setLoadError(true); })
       .finally(() => {
         if (!ignore) setIsLoading(false);
       });
+    };
+    void load();
 
     return () => {
       ignore = true;
+      controller.abort();
     };
-  }, []);
+  }, [retry]);
+
+  if (loadError && !isLoading) {
+    return <div className="space-y-2 rounded-lg border bg-card p-3 text-xs"><p role="alert">Progress Snapshot could not be loaded.</p><button className="rounded-sm font-semibold text-primary underline hover:text-foreground" type="button" onClick={() => setRetry((attempt) => attempt + 1)}>Retry Loading Progress Snapshot</button></div>;
+  }
 
   if (isLoading) {
     return (
       <Card className="p-5 rounded-xl border border-border/70 bg-card">
-        <div className="flex animate-pulse items-center gap-4">
+        <div role="status" className="flex animate-pulse items-center gap-4">
+          <span className="sr-only">Loading progress snapshot…</span>
           <div className="h-10 w-10 rounded-lg bg-tint" />
           <div className="space-y-2 flex-1">
             <div className="h-4 w-1/4 rounded bg-tint" />
@@ -120,11 +135,11 @@ export function ProgressSnapshotCard() {
                   className="gap-1 text-xs font-semibold"
                 >
                   <Flame className="h-3 w-3 fill-accent-orange text-accent-orange" />
-                  <span className="tabular-nums">{streak.current}d</span> Streak
+                  <span className="tabular-nums">{formatDays(streak.current)}</span> Streak
                 </Badge>
               )}
               {streak.current > 0 && streak.solvedToday && (
-                <Badge variant="solved" className="text-xs font-semibold hidden sm:inline-flex">
+                <Badge variant="solved" className="text-xs font-semibold inline-flex">
                   Extended Today
                 </Badge>
               )}
@@ -137,12 +152,13 @@ export function ProgressSnapshotCard() {
           <div className="flex items-center gap-3 shrink-0">
             <div className="flex items-center gap-1.5 rounded-full bg-tint px-3 py-1 text-xs font-semibold text-foreground border border-border/50">
               <span className="text-secondary font-medium">Best:</span>
-              <span className="font-bold text-foreground tabular-nums">{streak.longest}d</span>
+              <span className="font-bold text-foreground tabular-nums">{formatDays(streak.longest)}</span>
             </div>
           </div>
         </div>
 
         {/* At-risk Warning Alert */}
+        <p role="status" className="sr-only">{streak.atRisk ? "Your streak is at risk." : ""}</p>
         {streak.atRisk && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-accent-orange/30 bg-[#FFE5C4]/40 dark:bg-orange-950/30 px-3.5 py-2 text-xs font-medium text-[#8F4A0B] dark:text-[#FFE5C4]">
             <AlertCircle className="h-4 w-4 shrink-0 text-accent-orange" />
@@ -163,7 +179,7 @@ export function ProgressSnapshotCard() {
                 Problem Completion
               </span>
               <span className="text-xs font-bold text-foreground tabular-nums">
-                {snapshot.percentage}%
+                {formatPercent(snapshot.percentage)}
               </span>
             </div>
 
@@ -181,8 +197,7 @@ export function ProgressSnapshotCard() {
               {/* Progress Bar */}
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted-tint">
                 <div
-                  className="h-full rounded-full bg-accent-green transition-all duration-500"
-                  style={{ width: `${snapshot.percentage}%` }}
+                  className="h-full rounded-full bg-accent-green origin-left w-full transition-transform duration-500" style={{ transform: `scaleX(${snapshot.percentage / 100})` }}
                 />
               </div>
             </div>
@@ -204,9 +219,9 @@ export function ProgressSnapshotCard() {
             </div>
 
             <div className="space-y-1">
-              <h4 className="text-sm font-bold text-foreground">
-                {snapshot.currentTopic?.name || "None in progress"}
-              </h4>
+              <h3 className="text-sm font-bold text-foreground [overflow-wrap:anywhere]">
+                {snapshot.currentTopic?.name || "None in Progress"}
+              </h3>
               <p className="text-xs text-secondary leading-snug">
                 {snapshot.currentTopic?.reason || "No active topic detected."}
               </p>
@@ -217,7 +232,7 @@ export function ProgressSnapshotCard() {
                 href="/problems"
                 className="text-xs font-semibold text-accent-orange hover:underline inline-flex items-center gap-1"
               >
-                Practice problems
+                Practice Problems
                 <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
@@ -235,9 +250,9 @@ export function ProgressSnapshotCard() {
             </div>
 
             <div className="space-y-1">
-              <h4 className="text-sm font-bold text-foreground">
-                {snapshot.nextTopic?.name || "Curriculum completed"}
-              </h4>
+              <h3 className="text-sm font-bold text-foreground [overflow-wrap:anywhere]">
+                {snapshot.nextTopic?.name || "Curriculum Completed"}
+              </h3>
               <p className="text-xs text-secondary leading-snug">
                 {snapshot.nextTopic?.reason || "You have covered all curriculum topics!"}
               </p>
@@ -248,7 +263,7 @@ export function ProgressSnapshotCard() {
                 href="/roadmap"
                 className="text-xs font-semibold text-accent-orange hover:underline inline-flex items-center gap-1"
               >
-                View roadmap
+                View Roadmap
                 <ArrowRight className="h-3 w-3" />
               </Link>
             </div>

@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useEffect, useState, useTransition, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -74,155 +74,111 @@ interface PaginatedResponse {
 function ProblemsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [, startTransition] = useTransition();
+  const queryString = searchParams.toString();
 
-  // Initialize filters from URL search params
-  const initialSearch = searchParams.get("search") || "";
-  const initialDifficulty = searchParams.get("difficulty") || "all";
-  const initialStatus = searchParams.get("status") || "all";
-  const initialTopic = searchParams.get("topic") || "all";
-  const initialTimeframe = searchParams.get("timeframe") || "all";
-  const initialSortBy = searchParams.get("sortBy") || "createdAt_desc";
-  const initialPage = Number(searchParams.get("page")) || 1;
+  const search = searchParams.get("search") || "";
+  const difficulty = searchParams.get("difficulty") || "all";
+  const status = searchParams.get("status") || "all";
+  const topic = searchParams.get("topic") || "all";
+  const timeframe = searchParams.get("timeframe") || "all";
+  const sortBy = searchParams.get("sortBy") || "createdAt";
+  const sortOrder = searchParams.get("sortOrder") || "desc";
+  const sortOption = sortBy.includes("_") ? sortBy : `${sortBy}_${sortOrder}`;
+  const requestedPage = Number(searchParams.get("page"));
+  const page = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
 
+  const [draftSearch, setDraftSearch] = useState({ value: search, from: search });
+  const searchInput = draftSearch.from === search ? draftSearch.value : search;
+  const setSearchInput = (value: string) => setDraftSearch({ value, from: search });
   const [problems, setProblems] = useState<Problem[]>([]);
   const [topics, setTopics] = useState<TopicOption[]>([]);
-  const [pagination, setPagination] = useState({
-    page: initialPage,
-    limit: 20,
-    total: 0,
-    totalPages: 0,
-  });
+  const [pagination, setPagination] = useState({ page, limit: 20, total: 0, totalPages: 0 });
   const [isLoading, setIsLoading] = useState(true);
-
-  // Filter states
-  const [searchInput, setSearchInput] = useState(initialSearch);
-  const [search, setSearch] = useState(initialSearch);
-  const [difficulty, setDifficulty] = useState<string>(initialDifficulty);
-  const [status, setStatus] = useState<string>(initialStatus);
-  const [topic, setTopic] = useState<string>(initialTopic);
-  const [timeframe, setTimeframe] = useState<string>(initialTimeframe);
-  const [sortOption, setSortOption] = useState<string>(initialSortBy);
+  const [loadError, setLoadError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Fetch topics list once
+  function filterHref(values: Record<string, string | null>, requested = 1) {
+    const next = new URLSearchParams(queryString);
+    for (const [name, value] of Object.entries(values)) {
+      if (value && value !== "all") next.set(name, value);
+      else next.delete(name);
+    }
+    if (requested > 1) next.set("page", String(requested));
+    else next.delete("page");
+    return next.size ? `/problems?${next.toString()}` : "/problems";
+  }
+
+  function setFilter(name: string, value: string) {
+    router.push(filterHref({ [name]: value }), { scroll: false });
+  }
+
+  function resetFilters() {
+    setDraftSearch({ value: "", from: "" });
+    router.push("/problems", { scroll: false });
+  }
+
   useEffect(() => {
-    let ignore = false;
-    fetch("/api/topics")
+    if (searchInput === search) return;
+    const timer = setTimeout(() => {
+      const next = new URLSearchParams(queryString);
+      if (searchInput.trim()) next.set("search", searchInput.trim());
+      else next.delete("search");
+      next.delete("page");
+      router.replace(next.size ? `/problems?${next}` : "/problems", { scroll: false });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, search, queryString, router]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/topics", { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : []))
       .then((data: TopicOption[]) => {
-        if (!ignore && Array.isArray(data)) {
-          setTopics(data);
-        }
+        if (Array.isArray(data) && !controller.signal.aborted) setTopics(data);
       })
       .catch(() => {});
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, []);
 
-  // Sync state to URL and fetch problems
   useEffect(() => {
-    let ignore = false;
-
-    // Calculate 'from' date based on timeframe
-    let fromDate: string | undefined;
-    if (timeframe === "7d") {
-      fromDate = new Date(Date.now() - 7 * 86400000).toISOString();
-    } else if (timeframe === "30d") {
-      fromDate = new Date(Date.now() - 30 * 86400000).toISOString();
-    } else if (timeframe === "90d") {
-      fromDate = new Date(Date.now() - 90 * 86400000).toISOString();
-    }
-
-    const [sortBy, sortOrder] = sortOption.split("_");
-
+    const controller = new AbortController();
     const query = new URLSearchParams();
-    query.set("page", String(pagination.page));
-    query.set("limit", String(pagination.limit));
     if (search) query.set("search", search);
     if (difficulty !== "all") query.set("difficulty", difficulty);
     if (status !== "all") query.set("status", status);
     if (topic !== "all") query.set("topic", topic);
-    if (timeframe !== "all") query.set("timeframe", timeframe);
-    if (fromDate) query.set("from", fromDate);
-    if (sortBy) query.set("sortBy", sortBy);
-    if (sortOrder) query.set("sortOrder", sortOrder);
-
-    // Update browser URL query string without reloading
-    startTransition(() => {
-      const urlQuery = new URLSearchParams(query);
-      if (timeframe !== "all") urlQuery.set("timeframe", timeframe);
-      urlQuery.delete("from"); // internal API param
-      router.replace(`/problems?${urlQuery.toString()}`, { scroll: false });
-    });
+    query.set("page", String(page));
+    query.set("limit", "20");
+    const ranges: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
+    const range = ranges[timeframe];
+    if (range) query.set("from", new Date(Date.now() - range * 86400000).toISOString());
+    const [field, order] = sortOption.split("_");
+    query.set("sortBy", field);
+    query.set("sortOrder", order);
 
     async function load() {
+      setIsLoading(true);
+      setLoadError("");
       try {
-        const res = await fetch(`/api/problems?${query.toString()}`);
-        if (res.ok && !ignore) {
-          const data: PaginatedResponse = await res.json();
-          setProblems(data.data);
-          setPagination(data.pagination);
-        }
-      } catch (err) {
-        if (!ignore) {
-          console.error("Failed to fetch problems:", err);
-        }
+        const res = await fetch(`/api/problems?${query}`, { signal: controller.signal });
+        if (!res.ok) throw new Error("Problems could not be loaded. Try again.");
+        const data: PaginatedResponse = await res.json();
+        if (controller.signal.aborted) return;
+        setProblems(data.data);
+        setPagination(data.pagination);
+      } catch {
+        if (!controller.signal.aborted) setLoadError("Problems could not be loaded. Try again.");
       } finally {
-        if (!ignore) {
-          setIsLoading(false);
-        }
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     }
 
-    load();
+    void load();
+    return () => controller.abort();
+  }, [search, difficulty, status, topic, page, sortOption, timeframe, refreshKey]);
 
-    return () => {
-      ignore = true;
-    };
-  }, [
-    pagination.page,
-    pagination.limit,
-    search,
-    difficulty,
-    status,
-    topic,
-    timeframe,
-    sortOption,
-    refreshKey,
-    router,
-  ]);
-
-  // Debounce search input
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(searchInput);
-      setIsLoading(true);
-      setPagination((p) => ({ ...p, page: 1 }));
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  const hasActiveFilters =
-    search !== "" ||
-    difficulty !== "all" ||
-    status !== "all" ||
-    topic !== "all" ||
-    timeframe !== "all" ||
-    sortOption !== "createdAt_desc";
-
-  function resetFilters() {
-    setSearchInput("");
-    setSearch("");
-    setDifficulty("all");
-    setStatus("all");
-    setTopic("all");
-    setTimeframe("all");
-    setSortOption("createdAt_desc");
-    setIsLoading(true);
-    setPagination((p) => ({ ...p, page: 1 }));
-  }
+  const hasActiveFilters = search !== "" || difficulty !== "all" || status !== "all" ||
+    timeframe !== "all" || topic !== "all" || sortOption !== "createdAt_desc";
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -263,15 +219,20 @@ function ProblemsPageContent() {
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-secondary" />
             <Input
+              name="search-problems"
+              autoComplete="off"
+              aria-label="Search Problems"
+              type="search"
               className="pl-8.5 pr-8 text-xs bg-tint/60 border border-border/70 rounded-lg h-9"
-              placeholder="Search title, description, notes..."
+              placeholder="Search title, description, notes…"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
             {searchInput && (
               <button
                 type="button"
-                onClick={() => setSearchInput("")}
+                aria-label="Clear Search"
+                onClick={() => { setSearchInput(""); setFilter("search", ""); }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" />
@@ -283,15 +244,9 @@ function ProblemsPageContent() {
             {/* Sort Dropdown */}
             <Select
               value={sortOption}
-              onValueChange={(v) => {
-                if (v) {
-                  setIsLoading(true);
-                  setSortOption(v);
-                  setPagination((p) => ({ ...p, page: 1 }));
-                }
-              }}
-            >
-              <SelectTrigger className="w-[160px] text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
+              onValueChange={(v) => { if (v) { const [sortBy, sortOrder] = v.split("_"); router.push(filterHref({ sortBy, sortOrder }), { scroll: false }); } }}
+              >
+              <SelectTrigger aria-label="Sort Problems" className="w-[160px] text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
                 <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5 text-secondary" />
                 <SelectValue placeholder="Sort by" />
               </SelectTrigger>
@@ -324,15 +279,9 @@ function ProblemsPageContent() {
           {/* Difficulty */}
           <Select
             value={difficulty}
-            onValueChange={(v) => {
-              if (v) {
-                setIsLoading(true);
-                setDifficulty(v);
-                setPagination((p) => ({ ...p, page: 1 }));
-              }
-            }}
-          >
-            <SelectTrigger className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
+            onValueChange={(v) => { if (v) { setFilter("difficulty", v); } }}
+              >
+              <SelectTrigger aria-label="Difficulty" className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
               <span className="text-secondary mr-1">Diff:</span>
               <SelectValue />
             </SelectTrigger>
@@ -347,15 +296,9 @@ function ProblemsPageContent() {
           {/* Status */}
           <Select
             value={status}
-            onValueChange={(v) => {
-              if (v) {
-                setIsLoading(true);
-                setStatus(v);
-                setPagination((p) => ({ ...p, page: 1 }));
-              }
-            }}
-          >
-            <SelectTrigger className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
+            onValueChange={(v) => { if (v) { setFilter("status", v); } }}
+              >
+              <SelectTrigger aria-label="Status" className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
               <span className="text-secondary mr-1">Status:</span>
               <SelectValue />
             </SelectTrigger>
@@ -370,19 +313,13 @@ function ProblemsPageContent() {
           {/* Topic */}
           <Select
             value={topic}
-            onValueChange={(v) => {
-              if (v) {
-                setIsLoading(true);
-                setTopic(v);
-                setPagination((p) => ({ ...p, page: 1 }));
-              }
-            }}
-          >
-            <SelectTrigger className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
+            onValueChange={(v) => { if (v) { setFilter("topic", v); } }}
+              >
+              <SelectTrigger aria-label="Topic" className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
               <span className="text-secondary mr-1">Topic:</span>
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="virtual-list">
               <SelectItem value="all">All Topics</SelectItem>
               {topics.map((t) => (
                 <SelectItem key={t.id} value={t.slug}>
@@ -395,15 +332,9 @@ function ProblemsPageContent() {
           {/* Date Timeframe */}
           <Select
             value={timeframe}
-            onValueChange={(v) => {
-              if (v) {
-                setIsLoading(true);
-                setTimeframe(v);
-                setPagination((p) => ({ ...p, page: 1 }));
-              }
-            }}
-          >
-            <SelectTrigger className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
+            onValueChange={(v) => { if (v) { setFilter("timeframe", v); } }}
+              >
+              <SelectTrigger aria-label="Date Range" className="text-xs h-9 bg-tint/60 border border-border/70 rounded-lg">
               <span className="text-secondary mr-1">Date:</span>
               <SelectValue />
             </SelectTrigger>
@@ -422,47 +353,32 @@ function ProblemsPageContent() {
             <span className="text-xs font-semibold text-secondary">Active:</span>
             {search && (
               <Badge variant="secondary" className="gap-1 text-xs rounded-full py-0.5 px-2.5">
-                Search: &ldquo;{search}&rdquo;
-                <X
-                  className="h-3 w-3 cursor-pointer text-secondary hover:text-foreground"
-                  onClick={() => setSearchInput("")}
-                />
+                <span className="min-w-0 truncate" title={search}>Search: &ldquo;{search}&rdquo;</span>
+                <button type="button" aria-label="Remove search filter" onClick={() => { setSearchInput(""); setFilter("search", ""); }} className="shrink-0 rounded-sm text-secondary hover:text-foreground"><X className="h-3 w-3" /></button>
               </Badge>
             )}
             {difficulty !== "all" && (
               <Badge variant="secondary" className="gap-1 text-xs rounded-full py-0.5 px-2.5">
                 {difficulty}
-                <X
-                  className="h-3 w-3 cursor-pointer text-secondary hover:text-foreground"
-                  onClick={() => setDifficulty("all")}
-                />
+                <button type="button" aria-label="Remove difficulty filter" onClick={() => { setFilter("difficulty", "all"); }} className="shrink-0 rounded-sm text-secondary hover:text-foreground"><X className="h-3 w-3" /></button>
               </Badge>
             )}
             {status !== "all" && (
               <Badge variant="secondary" className="gap-1 text-xs rounded-full py-0.5 px-2.5">
                 {status}
-                <X
-                  className="h-3 w-3 cursor-pointer text-secondary hover:text-foreground"
-                  onClick={() => setStatus("all")}
-                />
+                <button type="button" aria-label="Remove status filter" onClick={() => { setFilter("status", "all"); }} className="shrink-0 rounded-sm text-secondary hover:text-foreground"><X className="h-3 w-3" /></button>
               </Badge>
             )}
             {topic !== "all" && (
               <Badge variant="secondary" className="gap-1 text-xs rounded-full py-0.5 px-2.5">
                 Topic: {topics.find((t) => t.slug === topic)?.name || topic}
-                <X
-                  className="h-3 w-3 cursor-pointer text-secondary hover:text-foreground"
-                  onClick={() => setTopic("all")}
-                />
+                <button type="button" aria-label="Remove topic filter" onClick={() => { setFilter("topic", "all"); }} className="shrink-0 rounded-sm text-secondary hover:text-foreground"><X className="h-3 w-3" /></button>
               </Badge>
             )}
             {timeframe !== "all" && (
               <Badge variant="secondary" className="gap-1 text-xs rounded-full py-0.5 px-2.5">
                 Time: {timeframe}
-                <X
-                  className="h-3 w-3 cursor-pointer text-secondary hover:text-foreground"
-                  onClick={() => setTimeframe("all")}
-                />
+                <button type="button" aria-label="Remove timeframe filter" onClick={() => { setFilter("timeframe", "all"); }} className="shrink-0 rounded-sm text-secondary hover:text-foreground"><X className="h-3 w-3" /></button>
               </Badge>
             )}
           </div>
@@ -470,9 +386,15 @@ function ProblemsPageContent() {
       </div>
 
       {/* Problem List */}
+      <p role="status" className="sr-only">{isLoading ? "Loading problems…" : loadError || `${pagination.total} problems found`}</p>
       {isLoading ? (
-        <div className="flex items-center justify-center py-20">
+        <div role="status" className="flex items-center justify-center py-20"><span className="sr-only">Loading…</span>
           <Loader2 className="h-8 w-8 animate-spin text-accent-orange" />
+        </div>
+      ) : loadError ? (
+        <div className="space-y-3 rounded-xl border bg-card p-6">
+          <p>{loadError}</p>
+          <Button type="button" onClick={() => setRefreshKey((key) => key + 1)}>Retry Loading Problems</Button>
         </div>
       ) : problems.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-card p-10 text-center">
@@ -504,31 +426,23 @@ function ProblemsPageContent() {
           {/* Pagination */}
           {pagination.totalPages > 1 && (
             <div className="mt-6 flex items-center justify-center gap-2.5">
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-lg h-8 text-xs bg-card border-border/70"
-                disabled={pagination.page <= 1}
-                onClick={() =>
-                  setPagination((p) => ({ ...p, page: p.page - 1 }))
-                }
-              >
-                Previous
-              </Button>
+              {pagination.page <= 1 ? (
+                <Button variant="outline" size="sm" disabled>Previous Page</Button>
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <Link scroll={false} href={filterHref({}, pagination.page - 1)}>Previous Page</Link>
+                </Button>
+              )}
               <span className="text-xs font-semibold text-secondary px-2 tabular-nums">
                 Page {pagination.page} of {pagination.totalPages}
               </span>
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-lg h-8 text-xs bg-card border-border/70"
-                disabled={pagination.page >= pagination.totalPages}
-                onClick={() =>
-                  setPagination((p) => ({ ...p, page: p.page + 1 }))
-                }
-              >
-                Next
-              </Button>
+              {pagination.page >= pagination.totalPages ? (
+                <Button variant="outline" size="sm" disabled>Next Page</Button>
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <Link scroll={false} href={filterHref({}, pagination.page + 1)}>Next Page</Link>
+                </Button>
+              )}
             </div>
           )}
         </>
@@ -541,7 +455,8 @@ export default function ProblemsPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex items-center justify-center py-24">
+        <div role="status" className="flex items-center justify-center py-24">
+          <span className="sr-only">Loading problems…</span>
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       }

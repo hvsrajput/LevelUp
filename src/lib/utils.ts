@@ -19,7 +19,7 @@ export function generateShortCode(): string {
  * Format a date for display.
  */
 export function formatDate(date: Date | string): string {
-  return new Date(date).toLocaleDateString("en-US", {
+  return new Date(date).toLocaleDateString(undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",

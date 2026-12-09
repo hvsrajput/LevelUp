@@ -111,7 +111,7 @@ export function getLastNDays(todayStr: string, n: number): string[] {
 export function formatDateDisplay(dateStr: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
   const d = new Date(`${dateStr}T00:00:00.000Z`);
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(undefined, {
     timeZone: "UTC",
     month: "short",
     day: "numeric",
@@ -145,7 +145,7 @@ export function getWeekRangeDisplay(mondayStr: string): {
   const sundayStr = addDays(mondayStr, 6);
   const startD = new Date(`${mondayStr}T00:00:00.000Z`);
   const endD = new Date(`${sundayStr}T00:00:00.000Z`);
-  const fmt = new Intl.DateTimeFormat("en-US", {
+  const fmt = new Intl.DateTimeFormat(undefined, {
     timeZone: "UTC",
     month: "short",
     day: "numeric",

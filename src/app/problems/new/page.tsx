@@ -60,7 +60,7 @@ export default async function NewProblemPage({ searchParams }: NewProblemPagePro
       <div className="mb-6">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Add New Problem</h1>
         <p className="mt-1 text-xs text-secondary">
-          Track a new DSA problem you&apos;re working on.
+          Track a new DSA problem you’re working on.
         </p>
       </div>
       <ProblemForm mode="create" initialValues={initialValues} />

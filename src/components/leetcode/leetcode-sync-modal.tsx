@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useMemo, useRef } from "react";
+import { useEffect } from "react";
+import { useUrlValue } from "@/lib/use-url-value";
+import { confirmDiscardChanges, useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { useRouter } from "next/navigation";
 import {
   Dialog,
@@ -48,8 +51,9 @@ interface LeetCodeSyncModalProps {
 
 export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"link" | "sync24h" | "paste" | "importNumber">("link");
+  const [section, setSection] = useUrlValue("leetcode", "closed", ["closed", "link", "sync24h", "paste", "importNumber"]);
+  const open = section !== "closed";
+  const tab = open ? section : "link";
 
   // Account link state
   const [linkedUsername, setLinkedUsername] = useState<string | null>(null);
@@ -121,35 +125,52 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
     [numberImportResults]
   );
 
-  async function loadLinkStatus() {
-    setIsLoadingAccount(true);
-    setLinkError(null);
-    try {
-      const res = await fetch("/api/leetcode/link");
-      if (res.ok) {
+  const draftDirty = open && Boolean(pastedJson.trim() && !confirmSuccess ||
+    usernameInput.trim() && usernameInput.trim() !== linkedUsername || questionNumberInput.trim() && !numberImportResults.length);
+  useUnsavedChanges(draftDirty);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    async function loadLinkStatus() {
+      setIsLoadingAccount(true);
+      setLinkError(null);
+      try {
+        const res = await fetch("/api/leetcode/link", { signal: controller.signal });
+        if (!res.ok) throw new Error("Account request failed");
         const data = await res.json();
+        if (controller.signal.aborted) return;
         setLinkedUsername(data.username);
         if (data.username) {
-          setUsernameInput(data.username);
+          setUsernameInput((input) => input || data.username);
         }
+      } catch {
+        if (!controller.signal.aborted) {
+          setLinkError("Could not check the linked account. Close this dialog and try again.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingAccount(false);
       }
-    } catch (err) {
-      console.error("Failed to load LeetCode link status:", err);
-    } finally {
-      setIsLoadingAccount(false);
     }
+    const timer = window.setTimeout(() => void loadLinkStatus(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open]);
+
+  function setTab(value: string) {
+    if (value === tab || confirmDiscardChanges(draftDirty)) setSection(value);
   }
 
   function handleOpenChange(newOpen: boolean) {
-    setOpen(newOpen);
-    if (newOpen) {
-      loadLinkStatus();
-    }
+    if (newOpen) setSection("link");
+    else if (confirmDiscardChanges(draftDirty)) setSection("closed", true);
   }
 
   async function handleLink() {
     if (!usernameInput.trim()) {
-      setLinkError("Please enter a LeetCode username.");
+      setLinkError("Enter your LeetCode username.");
+      document.getElementById("lc-username")?.focus();
       return;
     }
 
@@ -170,6 +191,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
       }
 
       setLinkedUsername(data.username);
+      setUsernameInput(data.username);
       setLinkSuccess(
         `Successfully linked ${data.username}! ${
           data.totalSolved !== undefined ? `(${data.totalSolved} solved)` : ""
@@ -178,12 +200,14 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "An error occurred.";
       setLinkError(message);
+      document.getElementById("lc-username")?.focus();
     } finally {
       setIsLinking(false);
     }
   }
 
   async function handleUnlink() {
+    if (!window.confirm("Unlink your LeetCode account? Your tracked problems will stay in Level Up.")) return;
     setIsUnlinking(true);
     setLinkError(null);
     setLinkSuccess(null);
@@ -254,7 +278,8 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
 
   async function handlePreviewPaste() {
     if (!pastedJson.trim()) {
-      setPreviewError("Please paste the JSON export before previewing.");
+      setPreviewError("Paste the LeetCode JSON export before previewing.");
+      document.getElementById("modal-paste-area")?.focus();
       return;
     }
 
@@ -270,6 +295,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to parse payload.";
       setPreviewError(msg);
+      document.getElementById("modal-paste-area")?.focus();
     } finally {
       setIsPreviewing(false);
     }
@@ -328,6 +354,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
 
         const report = await importProblemNumbersChunkAction(chunk);
 
+        anyImported ||= report.results.some((item) => item.outcome === "IMPORTED" || item.outcome === "ALREADY_TRACKED");
         setNumberImportResults((prev) => {
           const map = new Map<number, ImportNumberItemResult>();
           for (const item of prev) {
@@ -335,9 +362,6 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
           }
           for (const item of report.results) {
             map.set(item.questionNumber, item);
-            if (item.outcome === "IMPORTED" || item.outcome === "ALREADY_TRACKED") {
-              anyImported = true;
-            }
           }
           return Array.from(map.values());
         });
@@ -364,7 +388,11 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
   }
 
   function handleImportSubmit() {
-    if (parsedNumbers.validNumbers.length === 0) return;
+    if (parsedNumbers.validNumbers.length === 0) {
+      setImportNumberError("Enter at least one valid problem number, such as 1, 15, or 200.");
+      document.getElementById("question-num")?.focus();
+      return;
+    }
     executeImport(parsedNumbers.validNumbers, false);
   }
 
@@ -393,6 +421,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
       </DialogTrigger>
 
       <DialogContent size="lg" className="rounded-2xl border-border/70">
+        <p role="status" className="sr-only">{linkSuccess || confirmSuccess || (hasCopiedScript ? "Script copied." : sync24hResult ? `${sync24hResult.syncedCount} problems synced.` : summaryLine || (isLoadingAccount ? "Checking account status…" : ""))}</p>
         <DialogHeader>
           <DialogTitle className="text-lg font-bold tracking-tight text-foreground">LeetCode Integration</DialogTitle>
           <DialogDescription className="text-xs text-secondary mt-1">
@@ -405,9 +434,10 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
           <button
             type="button"
             onClick={() => setTab("link")}
+            aria-pressed={tab === "link"}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer text-xs ${
               tab === "link"
-                ? "bg-secondary text-primary font-bold"
+                ? "bg-primary text-primary-foreground font-bold"
                 : "text-secondary hover:text-foreground hover:bg-tint font-medium"
             }`}
           >
@@ -416,9 +446,10 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
           <button
             type="button"
             onClick={() => setTab("sync24h")}
+            aria-pressed={tab === "sync24h"}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer text-xs ${
               tab === "sync24h"
-                ? "bg-secondary text-primary font-bold"
+                ? "bg-primary text-primary-foreground font-bold"
                 : "text-secondary hover:text-foreground hover:bg-tint font-medium"
             }`}
           >
@@ -427,9 +458,10 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
           <button
             type="button"
             onClick={() => setTab("paste")}
+            aria-pressed={tab === "paste"}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer text-xs ${
               tab === "paste"
-                ? "bg-secondary text-primary font-bold"
+                ? "bg-primary text-primary-foreground font-bold"
                 : "text-secondary hover:text-foreground hover:bg-tint font-medium"
             }`}
           >
@@ -438,9 +470,10 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
           <button
             type="button"
             onClick={() => setTab("importNumber")}
+            aria-pressed={tab === "importNumber"}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer text-xs ${
               tab === "importNumber"
-                ? "bg-secondary text-primary font-bold"
+                ? "bg-primary text-primary-foreground font-bold"
                 : "text-secondary hover:text-foreground hover:bg-tint font-medium"
             }`}
           >
@@ -455,7 +488,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
           <div className="space-y-4 py-2">
             {isLoadingAccount ? (
               <div className="flex items-center justify-center py-8 text-secondary text-xs">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin text-accent-orange" /> Checking account status...
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-accent-orange" /> Checking account status…
               </div>
             ) : (
               <>
@@ -464,7 +497,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                     <span className="text-xs font-bold text-foreground">Status</span>
                     {linkedUsername ? (
                       <Badge variant="solved" className="font-semibold text-xs">
-                        Linked: {linkedUsername}
+                        Linked: <span translate="no">{linkedUsername}</span>
                       </Badge>
                     ) : (
                       <Badge variant="outline" className="text-secondary rounded-md bg-card">
@@ -489,7 +522,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                         disabled={isUnlinking}
                         className="h-7 text-xs rounded-md text-[#B42318] hover:bg-[#FFDDD8]"
                       >
-                        {isUnlinking ? <Loader2 className="h-3 w-3 animate-spin" /> : "Unlink"}
+                        {isUnlinking ? <><Loader2 className="h-3 w-3 animate-spin" /> Unlinking…</> : "Unlink Account"}
                       </Button>
                     </div>
                   )}
@@ -501,21 +534,28 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                   </label>
                   <div className="flex gap-2">
                     <Input
+                      name="leetcode-username"
+                      autoComplete="off"
+                      spellCheck={false}
+                      translate="no"
                       id="lc-username"
-                      placeholder="e.g. neetcode"
+                      aria-invalid={Boolean(linkError)}
+                      aria-describedby={linkError ? "leetcode-link-error" : undefined}
+                      onKeyDown={(event) => { if (event.key === "Enter") void handleLink(); }}
+                      placeholder="e.g. neetcode…"
                       value={usernameInput}
                       onChange={(e) => setUsernameInput(e.target.value)}
                       disabled={isLinking}
-                      className="bg-tint/50 border border-border/60 rounded-lg h-9 text-xs focus:border-foreground/30"
+                      className="bg-tint/50 border border-border/60 rounded-lg h-9 text-xs focus-visible:border-foreground/60"
                     />
                     <Button
                       onClick={handleLink}
-                      disabled={isLinking || !usernameInput.trim()}
+                      disabled={isLinking}
                       className="shrink-0 rounded-lg font-semibold text-xs shadow-sm h-9"
                     >
                       {isLinking ? (
                         <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Verifying...
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Verifying…
                         </>
                       ) : (
                         "Link Profile"
@@ -525,7 +565,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                 </div>
 
                 {linkError && (
-                  <div className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-2.5 text-xs text-[#B42318] font-medium">
+                  <div id="leetcode-link-error" className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-2.5 text-xs text-[#B42318] font-medium">
                     <AlertCircle className="h-4 w-4 shrink-0" />
                     <span>{linkError}</span>
                   </div>
@@ -578,7 +618,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                 >
                   {isSyncing24h ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Syncing Past 24h...
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Syncing Past 24h…
                     </>
                   ) : (
                     <>
@@ -610,8 +650,8 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                             key={prob.questionId}
                             className="flex items-center justify-between py-1 border-b border-border/40 last:border-0"
                           >
-                            <span className="truncate pr-2 font-medium text-foreground">
-                              #{prob.questionId} {prob.title}
+                            <span className="min-w-0 pr-2 font-medium text-foreground [overflow-wrap:anywhere]">
+                              <span translate="no">#{prob.questionId}</span> {prob.title}
                             </span>
                             <span className="text-secondary text-[11px] font-medium">
                               {prob.isNew ? "New" : "Updated"}
@@ -673,7 +713,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
               </div>
 
               <div className="rounded-lg border border-[#223528] bg-[#14221A] text-[#E8F0DF] p-3 font-mono text-xs overflow-x-auto max-w-full max-h-24">
-                <pre className="whitespace-pre max-w-full overflow-x-auto">{CONSOLE_IMPORT_SCRIPT}</pre>
+                <pre translate="no" tabIndex={0} className="whitespace-pre-wrap [overflow-wrap:anywhere]">{CONSOLE_IMPORT_SCRIPT}</pre>
               </div>
 
               <div className="flex items-start gap-2 rounded-lg bg-tint/80 border border-border/50 p-2.5 text-xs text-secondary leading-relaxed">
@@ -689,7 +729,13 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                 Paste JSON Output
               </label>
               <Textarea
+                name="leetcode-export-json"
+                autoComplete="off"
+                spellCheck={false}
+                translate="no"
                 id="modal-paste-area"
+                  aria-invalid={Boolean(previewError)}
+                  aria-describedby={previewError ? "leetcode-paste-error" : undefined}
                 placeholder={`{\n  "version": 1,\n  "problems": [...] \n}`}
                 rows={6}
                 value={pastedJson}
@@ -699,12 +745,12 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                   setPreviewError(null);
                   setConfirmSuccess(null);
                 }}
-                className="font-mono text-xs bg-tint/50 border border-border/60 rounded-lg p-3 min-h-36 md:min-h-48 focus:border-foreground/30"
+                className="font-mono text-xs bg-tint/50 border border-border/60 rounded-lg p-3 min-h-36 md:min-h-48 focus-visible:border-foreground/60"
               />
             </div>
 
             {previewError && (
-              <div className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-3 text-xs font-semibold text-[#B42318]">
+              <div id="leetcode-paste-error" role="alert" className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-3 text-xs font-semibold text-[#B42318]">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{previewError}</span>
               </div>
@@ -749,10 +795,10 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                 variant="outline"
                 size="sm"
                 onClick={handlePreviewPaste}
-                disabled={isPreviewing || !pastedJson.trim()}
+                disabled={isPreviewing}
                 className="rounded-lg font-semibold text-xs h-9"
               >
-                {isPreviewing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Preview"}
+                {isPreviewing ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Validating…</> : "Preview Import"}
               </Button>
               <Button
                 type="button"
@@ -763,10 +809,10 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
               >
                 {isConfirming ? (
                   <>
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Importing...
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Importing…
                   </>
                 ) : (
-                  `Confirm (${preview ? preview.newCount : 0})`
+                  `Import ${preview?.newCount ?? 0} Problems`
                 )}
               </Button>
             </div>
@@ -791,19 +837,27 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
               </label>
               <div className="flex gap-2">
                 <Input
+                  name="problem-numbers"
+                  autoComplete="off"
+                  spellCheck={false}
+                  translate="no"
                   id="question-num"
+                  inputMode="text"
+                  aria-invalid={Boolean(importNumberError)}
+                  aria-describedby={importNumberError ? "leetcode-number-error" : undefined}
+                  onKeyDown={(event) => { if (event.key === "Enter" && !isImportingNumbers) handleImportSubmit(); }}
                   type="text"
-                  placeholder="e.g. 1, 15, 200"
+                  placeholder="e.g. 1, 15, 200…"
                   value={questionNumberInput}
                   onChange={(e) => setQuestionNumberInput(e.target.value)}
                   disabled={isImportingNumbers}
-                  className="bg-tint/50 border border-border/60 rounded-lg h-9 text-xs focus:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="bg-tint/50 border border-border/60 rounded-lg h-9 text-xs focus-visible:border-foreground/60 focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 {!isImportingNumbers ? (
                   <Button
                     type="button"
                     onClick={handleImportSubmit}
-                    disabled={parsedNumbers.totalValid === 0}
+                    disabled={isImportingNumbers}
                     className="shrink-0 rounded-lg font-semibold text-xs shadow-sm h-9 focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {parsedNumbers.totalValid > 0
@@ -868,7 +922,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
             )}
 
             {importNumberError && (
-              <div className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-3 text-xs font-semibold text-[#B42318]">
+              <div id="leetcode-number-error" className="flex items-center gap-2 rounded-lg bg-[#FFDDD8] border border-[#B42318]/20 p-3 text-xs font-semibold text-[#B42318]">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{importNumberError}</span>
               </div>
@@ -891,19 +945,19 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                       onClick={handleRetryFailed}
                       className="h-7 text-xs font-semibold rounded-md border-border/80 hover:bg-tint focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <RefreshCw className="mr-1.5 h-3 w-3" /> Retry failed ({failedCount})
+                      <RefreshCw className="mr-1.5 h-3 w-3" /> Retry Failed Imports ({failedCount})
                     </Button>
                   )}
                 </div>
 
-                <div className="max-h-60 overflow-y-auto rounded-xl border border-border/70 divide-y divide-border/50 bg-card">
+                <div className="virtual-list max-h-60 overflow-y-auto overscroll-contain rounded-xl border border-border/70 divide-y divide-border/50 bg-card">
                   {numberImportResults.map((item) => (
                     <div
                       key={item.questionNumber}
                       className="flex items-center justify-between p-2.5 text-xs gap-3 hover:bg-tint/40 transition-colors motion-reduce:transition-none"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="font-mono font-semibold tabular-nums text-foreground/80 shrink-0">
+                        <span translate="no" className="font-mono font-semibold tabular-nums text-foreground/80 shrink-0">
                           #{item.questionNumber}
                         </span>
                         <span className="font-medium text-foreground truncate">
@@ -946,17 +1000,17 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                         )}
                         {item.outcome === "ALREADY_TRACKED" && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tint text-foreground border border-border/70">
-                            Already tracked
+                            Already Tracked
                           </span>
                         )}
                         {item.outcome === "NOT_FOUND" && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEEFC3] text-[#B54708] border border-[#B54708]/30">
-                            Not found
+                            Not Found
                           </span>
                         )}
                         {item.outcome === "PAID_ONLY" && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEEFC3] text-[#B54708] border border-[#B54708]/30">
-                            Paid only
+                            Paid Only
                           </span>
                         )}
                         {item.outcome === "FAILED" && (
@@ -969,7 +1023,7 @@ export function LeetCodeSyncModal({ onSyncComplete }: LeetCodeSyncModalProps) {
                             </span>
                             {item.reason && (
                               <span
-                                className="text-[10px] text-[#B42318] max-w-[140px] truncate"
+                                className="text-[10px] text-[#B42318] max-w-[140px] [overflow-wrap:anywhere]"
                                 title={item.reason}
                               >
                                 {item.reason}

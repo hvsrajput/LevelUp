@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { formatNumber } from "@/lib/display-format";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -54,20 +56,28 @@ export default function GroupsPage() {
   // Form states
   const [groupName, setGroupName] = useState("");
   const [joinCode, setJoinCode] = useState("");
+  useUnsavedChanges(Boolean(groupName.trim() || joinCode.trim()));
+  const [loadError, setLoadError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [clipboardError, setClipboardError] = useState("");
 
   useEffect(() => {
     let ignore = false;
     async function load() {
+      setIsLoading(true);
       try {
         const res = await fetch("/api/groups");
+        if (!res.ok) throw new Error("Study groups could not be loaded");
         if (res.ok && !ignore) {
           const data = await res.json();
           setGroups(data.groups || []);
+          setLoadError("");
         }
       } catch (err) {
         console.error("Failed to load groups", err);
+        if (!ignore) setLoadError("Study groups could not be loaded. Try again.");
       } finally {
         if (!ignore) setIsLoading(false);
       }
@@ -76,11 +86,15 @@ export default function GroupsPage() {
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [retry]);
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!groupName.trim()) return;
+    if (!groupName.trim()) {
+      setFormError("Enter a group name.");
+      document.getElementById("groupName")?.focus();
+      return;
+    }
     setFormError(null);
 
     startTransition(async () => {
@@ -93,7 +107,8 @@ export default function GroupsPage() {
 
         const data = await res.json();
         if (!res.ok) {
-          setFormError(data.error || "Failed to create group");
+          setFormError(data.error || "The group could not be created. Check the name and try again.");
+          document.getElementById("groupName")?.focus();
           return;
         }
 
@@ -108,7 +123,11 @@ export default function GroupsPage() {
 
   const handleJoinGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!joinCode.trim()) return;
+    if (!joinCode.trim()) {
+      setFormError("Enter the invite code from the group owner.");
+      document.getElementById("joinCode")?.focus();
+      return;
+    }
     setFormError(null);
 
     startTransition(async () => {
@@ -121,7 +140,8 @@ export default function GroupsPage() {
 
         const data = await res.json();
         if (!res.ok) {
-          setFormError(data.error || "Failed to join group");
+          setFormError(data.error || "The group could not be joined. Check your invite code and try again.");
+          document.getElementById("joinCode")?.focus();
           return;
         }
 
@@ -134,10 +154,15 @@ export default function GroupsPage() {
     });
   };
 
-  const handleCopyCode = (id: string, code: string) => {
-    navigator.clipboard.writeText(code);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const handleCopyCode = async (id: string, code: string) => {
+    setClipboardError("");
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((current) => current === id ? null : current), 2000);
+    } catch {
+      setClipboardError("Could not copy the invite code. Select and copy it manually.");
+    }
   };
 
   return (
@@ -176,15 +201,21 @@ export default function GroupsPage() {
                 </DialogHeader>
                 <DialogBody className="space-y-4 py-4 min-w-0">
                   {formError && (
-                    <div className="rounded-lg bg-[#FFDDD8] p-2.5 text-xs font-semibold text-[#B42318]">
+                    <div role="alert" id={joinOpen ? "join-error" : "group-name-error"} className="rounded-lg bg-[#FFDDD8] p-2.5 text-xs font-semibold text-[#B42318]">
                       {formError}
                     </div>
                   )}
                   <div className="space-y-1 min-w-0">
                     <Label htmlFor="joinCode" className="text-xs font-semibold text-secondary">Join Code</Label>
                     <Input
+                      name="invite-code"
+                      autoComplete="off"
+                      spellCheck={false}
+                      translate="no"
                       id="joinCode"
-                      placeholder="e.g. 9XY4M7KR"
+                      aria-invalid={Boolean(formError)}
+                      aria-describedby={formError ? "join-error" : undefined}
+                      placeholder="e.g. 9XY4M7KR…"
                       value={joinCode}
                       onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                       className="font-mono uppercase text-center tracking-widest text-base h-10 bg-tint/60 border border-border/70 rounded-lg"
@@ -194,8 +225,8 @@ export default function GroupsPage() {
                   </div>
                 </DialogBody>
                 <DialogFooter>
-                  <Button type="submit" disabled={isPending || !joinCode.trim()} className="rounded-lg h-9 px-4 text-xs font-semibold">
-                    {isPending ? "Joining..." : "Join Group"}
+                  <Button type="submit" disabled={isPending} className="rounded-lg h-9 px-4 text-xs font-semibold">
+                    {isPending ? <><span className="button-spinner" aria-hidden="true" /> Joining…</> : "Join Group"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -215,20 +246,24 @@ export default function GroupsPage() {
                 <DialogHeader>
                   <DialogTitle className="text-lg font-bold text-foreground">Create Study Group</DialogTitle>
                   <DialogDescription className="text-secondary text-xs">
-                    Give your circle a name. You will be assigned as the Owner and receive a unique invite code.
+                    Name your study group. You’ll own the group and receive an invite code.
                   </DialogDescription>
                 </DialogHeader>
                 <DialogBody className="space-y-4 py-4 min-w-0">
                   {formError && (
-                    <div className="rounded-lg bg-[#FFDDD8] p-2.5 text-xs font-semibold text-[#B42318]">
+                    <div role="alert" id={joinOpen ? "join-error" : "group-name-error"} className="rounded-lg bg-[#FFDDD8] p-2.5 text-xs font-semibold text-[#B42318]">
                       {formError}
                     </div>
                   )}
                   <div className="space-y-1 min-w-0">
                     <Label htmlFor="groupName" className="text-xs font-semibold text-secondary">Group Name</Label>
                     <Input
+                      name="group-name"
+                      autoComplete="off"
                       id="groupName"
-                      placeholder="e.g. FAANG Grind Squad"
+                      aria-invalid={Boolean(formError)}
+                      aria-describedby={formError ? "group-name-error" : undefined}
+                      placeholder="e.g. FAANG Grind Squad…"
                       value={groupName}
                       onChange={(e) => setGroupName(e.target.value)}
                       maxLength={50}
@@ -238,8 +273,8 @@ export default function GroupsPage() {
                   </div>
                 </DialogBody>
                 <DialogFooter>
-                  <Button type="submit" disabled={isPending || !groupName.trim()} className="rounded-lg h-9 px-4 text-xs font-semibold">
-                    {isPending ? "Creating..." : "Create Group"}
+                  <Button type="submit" disabled={isPending} className="rounded-lg h-9 px-4 text-xs font-semibold">
+                    {isPending ? <><span className="button-spinner" aria-hidden="true" /> Creating…</> : "Create Group"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -250,6 +285,8 @@ export default function GroupsPage() {
 
       {/* Main Content */}
       <div>
+        <span role="status" className="sr-only">{isLoading ? "Loading study groups…" : copiedId ? "Invite code copied" : ""}</span>
+        {clipboardError && <p role="alert">{clipboardError}</p>}
         {isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((i) => (
@@ -259,11 +296,13 @@ export default function GroupsPage() {
               </Card>
             ))}
           </div>
+        ) : loadError ? (
+          <div role="alert" className="space-y-3"><p>{loadError}</p><Button onClick={() => setRetry((value) => value + 1)}>Retry Loading Groups</Button></div>
         ) : groups.length === 0 ? (
           <Card className="rounded-xl border border-dashed border-border/80 bg-card/60 p-6 sm:p-8 text-left">
             <CardContent className="flex flex-col items-start space-y-3.5 p-0">
               <div className="space-y-1">
-                <h3 className="text-lg font-bold text-foreground">No study groups yet</h3>
+                <h2 className="text-lg font-bold text-foreground">No Study Groups Yet</h2>
                 <p className="text-xs text-secondary max-w-sm">
                   Collaborate with friends to keep each other accountable, compare problem streaks, and celebrate solves.
                 </p>
@@ -285,14 +324,14 @@ export default function GroupsPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="virtual-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {groups.map((group) => (
               <Card key={group.id} className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs flex flex-col justify-between hover:border-border transition-colors">
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-base font-bold truncate text-foreground">
+                    <h2 className="min-w-0 text-base font-bold text-foreground [overflow-wrap:anywhere]">
                       {group.name}
-                    </h3>
+                    </h2>
                     {group.isOwner ? (
                       <Badge variant="streak" className="gap-1 shrink-0 font-semibold text-xs rounded-md">
                         <Crown className="h-3 w-3" />
@@ -320,7 +359,7 @@ export default function GroupsPage() {
                       <Users className="h-3.5 w-3.5" />
                       Members
                     </span>
-                    <span className="font-bold font-mono tabular-nums text-foreground">{group.memberCount}</span>
+                    <span className="font-bold font-mono tabular-nums text-foreground">{formatNumber(group.memberCount)}</span>
                   </div>
 
                   {/* Join Code Box */}
@@ -329,7 +368,7 @@ export default function GroupsPage() {
                       <div className="text-[10px] font-semibold text-secondary uppercase tracking-wider">
                         Invite Code
                       </div>
-                      <div className="font-mono text-xs font-bold tracking-widest text-foreground mt-0.5">
+                      <div translate="no" className="font-mono text-xs font-bold tracking-widest text-foreground mt-0.5">
                         {group.joinCode}
                       </div>
                     </div>

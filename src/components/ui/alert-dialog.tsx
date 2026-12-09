@@ -42,6 +42,7 @@ function AlertDialogContent({
 }: React.ComponentProps<typeof DialogContent>) {
   return (
     <DialogContent
+      role="alertdialog"
       size={size}
       showCloseButton={showCloseButton}
       className={className}

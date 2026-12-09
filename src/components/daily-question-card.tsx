@@ -29,18 +29,24 @@ interface DailyQuestionData {
 export function DailyQuestionCard() {
   const [data, setData] = useState<DailyQuestionData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let ignore = false;
+    const controller = new AbortController();
     async function load() {
+      setIsLoading(true);
+      setLoadError(false);
       try {
-        const res = await fetch("/api/daily-question");
+        const res = await fetch("/api/daily-question", { signal: controller.signal });
+        if (!res.ok && res.status !== 404) throw new Error("Request failed");
         if (res.ok && !ignore) {
           const json = await res.json();
           setData(json);
         }
       } catch {
-        // ignore
+        if (!ignore) setLoadError(true);
       } finally {
         if (!ignore) setIsLoading(false);
       }
@@ -48,12 +54,18 @@ export function DailyQuestionCard() {
     load();
     return () => {
       ignore = true;
+      controller.abort();
     };
-  }, []);
+  }, [retry]);
+
+  if (loadError && !isLoading) {
+    return <div className="space-y-2 rounded-lg border bg-card p-3 text-xs"><p role="alert">Daily Challenge could not be loaded.</p><button className="rounded-sm font-semibold text-primary underline hover:text-foreground" type="button" onClick={() => setRetry((attempt) => attempt + 1)}>Retry Loading Daily Challenge</button></div>;
+  }
 
   if (isLoading) {
     return (
-      <Card className="rounded-xl border border-border/70 bg-card p-5 animate-pulse">
+      <Card className="rounded-xl border border-border/70 bg-card p-5 animate-pulse" role="status">
+        <span className="sr-only">Loading daily challenge…</span>
         <div className="h-9 w-1/3 rounded-lg bg-tint mb-3" />
         <div className="h-20 w-full rounded-lg bg-tint" />
       </Card>
@@ -83,9 +95,9 @@ export function DailyQuestionCard() {
       <CardContent className="space-y-3 pb-4 sm:pb-5 px-4 sm:px-5">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h4 className="text-base font-bold text-foreground hover:text-accent-orange transition-colors">
+            <h3 className="text-base font-bold text-foreground">
               {data.problem.title}
-            </h4>
+            </h3>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <Badge
                 variant={
@@ -119,7 +131,7 @@ export function DailyQuestionCard() {
         {/* Explainability Box */}
         <div className="rounded-lg bg-tint/60 border border-border/50 p-3 text-xs text-secondary">
           <div className="font-semibold text-foreground text-xs mb-1">
-            Why this question was picked:
+            Why This Question?
           </div>
           <p className="leading-relaxed">{data.reason}</p>
         </div>
@@ -127,7 +139,7 @@ export function DailyQuestionCard() {
         <div className="pt-1">
           <SolveButton
             url={data.problem.url}
-            label="Start solving"
+            label="Solve on LeetCode"
             size="sm"
             variant="dark"
             className="w-full"

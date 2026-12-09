@@ -37,18 +37,24 @@ interface NextQuestionData {
 export function NextQuestionCard() {
   const [data, setData] = useState<NextQuestionData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let ignore = false;
+    const controller = new AbortController();
     async function load() {
+      setIsLoading(true);
+      setLoadError(false);
       try {
-        const res = await fetch("/api/recommendations/next");
+        const res = await fetch("/api/recommendations/next", { signal: controller.signal });
+        if (!res.ok && res.status !== 404) throw new Error("Request failed");
         if (res.ok && !ignore) {
           const json = await res.json();
           setData(json);
         }
       } catch {
-        // ignore
+        if (!ignore) setLoadError(true);
       } finally {
         if (!ignore) setIsLoading(false);
       }
@@ -56,12 +62,18 @@ export function NextQuestionCard() {
     load();
     return () => {
       ignore = true;
+      controller.abort();
     };
-  }, []);
+  }, [retry]);
+
+  if (loadError && !isLoading) {
+    return <div className="space-y-2 rounded-lg border bg-card p-3 text-xs"><p role="alert">Recommendation could not be loaded.</p><button className="rounded-sm font-semibold text-primary underline hover:text-foreground" type="button" onClick={() => setRetry((attempt) => attempt + 1)}>Retry Loading Recommendation</button></div>;
+  }
 
   if (isLoading) {
     return (
-      <Card className="rounded-xl border border-border/70 bg-card p-5 animate-pulse">
+      <Card className="rounded-xl border border-border/70 bg-card p-5 animate-pulse" role="status">
+        <span className="sr-only">Loading recommendation…</span>
         <div className="h-9 w-1/3 rounded-lg bg-tint mb-3" />
         <div className="h-20 w-full rounded-lg bg-tint" />
       </Card>
@@ -86,7 +98,7 @@ export function NextQuestionCard() {
           {type === "ROADMAP_PROGRESSION" && (
             <Badge variant="secondary" className="gap-1 text-xs font-semibold">
               <Map className="h-3 w-3 text-secondary" />
-              Week {data.retrievedContext.currentRoadmapWeek} Roadmap
+              {data.retrievedContext.currentRoadmapWeek ? `Roadmap Week ${data.retrievedContext.currentRoadmapWeek}` : "Roadmap Practice"}
             </Badge>
           )}
           {type === "WEAK_TOPIC" && (
@@ -99,9 +111,9 @@ export function NextQuestionCard() {
 
       <CardContent className="space-y-3 pb-4 sm:pb-5 px-4 sm:px-5">
         <div>
-          <h4 className="text-base font-bold text-foreground hover:text-accent-orange transition-colors">
+          <h3 className="text-base font-bold text-foreground">
             {data.problem.title}
-          </h4>
+          </h3>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <Badge
               variant={
@@ -142,7 +154,7 @@ export function NextQuestionCard() {
         <div className="pt-1">
           <SolveButton
             url={data.problem.url}
-            label="Practice this problem"
+            label="Practice on LeetCode"
             size="sm"
             variant="secondary"
             className="w-full"

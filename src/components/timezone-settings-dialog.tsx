@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Wand2, Check } from "lucide-react";
+import { Wand2, Check, Loader2 } from "lucide-react";
 import { isValidIanaTimezone, DEFAULT_TIMEZONE } from "@/lib/date";
 
 const COMMON_TIMEZONES = [
@@ -54,6 +54,7 @@ export function TimezoneSettingsDialog({
   const [selectedTz, setSelectedTz] = useState(DEFAULT_TIMEZONE);
   const [isLoading, setIsLoading] = useState(true);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -61,14 +62,14 @@ export function TimezoneSettingsDialog({
 
     let ignore = false;
     fetch("/api/user/timezone")
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => { if (!res.ok) throw new Error("Timezone unavailable"); return res.json(); })
       .then((data) => {
         if (!ignore && data?.timezone) {
           setCurrentTimezone(data.timezone);
           setSelectedTz(data.timezone);
         }
       })
-      .catch(() => {})
+      .catch(() => { if (!ignore) setError("Could not load your timezone. Close this dialog and try again."); })
       .finally(() => {
         if (!ignore) setIsLoading(false);
       });
@@ -96,6 +97,7 @@ export function TimezoneSettingsDialog({
     if (!isValidIanaTimezone(selectedTz)) return;
 
     startTransition(async () => {
+      setError("");
       try {
         const res = await fetch("/api/user/timezone", {
           method: "PATCH",
@@ -103,7 +105,8 @@ export function TimezoneSettingsDialog({
           body: JSON.stringify({ timezone: selectedTz }),
         });
 
-        if (res.ok) {
+        if (!res.ok) throw new Error("Timezone save failed");
+        {
           setCurrentTimezone(selectedTz);
           setSavedSuccess(true);
           setTimeout(() => {
@@ -113,6 +116,7 @@ export function TimezoneSettingsDialog({
         }
       } catch (err) {
         console.error("Failed to save timezone", err);
+        setError("Could not save your timezone. Choose a timezone and try again.");
       }
     });
   };
@@ -133,6 +137,8 @@ export function TimezoneSettingsDialog({
         </DialogHeader>
 
         <DialogBody className="space-y-4 py-4 min-w-0">
+          <p role="status" className="sr-only">{isLoading ? "Loading timezone…" : savedSuccess ? "Timezone saved." : ""}</p>
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
           <div className="space-y-1.5 min-w-0">
             <Label htmlFor="tz-select" className="text-xs font-semibold text-foreground">Current Timezone</Label>
             <Select
@@ -142,8 +148,8 @@ export function TimezoneSettingsDialog({
               }}
               disabled={isLoading || isPending}
             >
-              <SelectTrigger id="tz-select" className="h-9 bg-tint/50 border border-border/60 rounded-lg text-xs focus:border-foreground/30">
-                <SelectValue placeholder="Select timezone" />
+              <SelectTrigger id="tz-select" className="h-9 bg-tint/50 border border-border/60 rounded-lg text-xs focus-visible:border-foreground/60">
+                <SelectValue placeholder="E.g., UTC…" />
               </SelectTrigger>
               <SelectContent className="max-h-60 rounded-xl border border-border/70">
                 {!COMMON_TIMEZONES.includes(selectedTz) && (
@@ -151,7 +157,7 @@ export function TimezoneSettingsDialog({
                 )}
                 {COMMON_TIMEZONES.map((tz) => (
                   <SelectItem key={tz} value={tz}>
-                    {tz}
+                    <span translate="no">{tz}</span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -196,7 +202,7 @@ export function TimezoneSettingsDialog({
                 Saved!
               </>
             ) : isPending ? (
-              "Saving..."
+              <><Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> Saving…</>
             ) : (
               "Save Timezone"
             )}

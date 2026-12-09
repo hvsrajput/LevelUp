@@ -120,7 +120,7 @@ export function ImportProposalDialog({
         {/* Header with count and reason */}
         <DialogHeader>
           <DialogTitle className="text-lg font-bold text-foreground">
-            Import problems to complete your roadmap
+            Import Problems to Complete Your Roadmap
           </DialogTitle>
           <DialogDescription className="text-xs text-secondary mt-1">
             {proposal.problems.length} problem{proposal.problems.length === 1 ? "" : "s"} needed. {proposal.reason}
@@ -129,11 +129,12 @@ export function ImportProposalDialog({
 
         {/* Scrollable Body */}
         <DialogBody className="space-y-4 py-4">
+          <p role="status" className="sr-only">{status === "submitting" ? "Importing selected problems…" : status === "result" ? "Roadmap generated." : ""}</p>
           {status === "submitting" && (
             <div className="flex flex-col items-center justify-center py-12 space-y-3 text-center">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
               <p className="text-sm font-medium text-foreground">
-                Importing selected problems and building roadmap...
+                Importing selected problems and building roadmap…
               </p>
               <p className="text-xs text-secondary">
                 Fetching canonical metadata from LeetCode and updating syllabus.
@@ -150,19 +151,19 @@ export function ImportProposalDialog({
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2 text-center text-xs">
                   <div className="rounded-md bg-card/60 p-2 border border-border/50">
-                    <span className="block text-base font-bold text-emerald-500">
+                    <span className="block text-base font-bold tabular-nums text-emerald-500">
                       {report.imported.length}
                     </span>
                     <span className="text-secondary text-[11px]">Imported</span>
                   </div>
                   <div className="rounded-md bg-card/60 p-2 border border-border/50">
-                    <span className="block text-base font-bold text-amber-500">
+                    <span className="block text-base font-bold tabular-nums text-amber-500">
                       {report.alreadyExisted.length}
                     </span>
-                    <span className="text-secondary text-[11px]">Already in Catalog</span>
+                    <span className="text-secondary text-[11px]">Already in Problems</span>
                   </div>
                   <div className="rounded-md bg-card/60 p-2 border border-border/50">
-                    <span className="block text-base font-bold text-rose-500">
+                    <span className="block text-base font-bold tabular-nums text-rose-500">
                       {report.failed.length}
                     </span>
                     <span className="text-secondary text-[11px]">Failed</span>
@@ -224,10 +225,11 @@ export function ImportProposalDialog({
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <input
+                          name="selected-problem"
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleProblem(p.questionNumber)}
-                          className="h-4 w-4 rounded border-border text-primary focus:ring-primary/40 shrink-0"
+                          className="h-4 w-4 rounded border-border text-primary focus-visible:ring-ring shrink-0"
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -298,12 +300,12 @@ export function ImportProposalDialog({
               </Button>
               <Button
                 onClick={() => handleConfirm(Array.from(selectedNumbers))}
-                disabled={status === "submitting" || selectedNumbers.size === 0}
+                disabled={status === "submitting"}
               >
                 {status === "submitting" ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Importing...
+                    Importing…
                   </>
                 ) : (
                   `Import and create roadmap (${selectedNumbers.size})`
