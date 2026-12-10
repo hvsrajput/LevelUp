@@ -38,7 +38,8 @@ model User {
   leetcodeUsername String? @unique
 
   // User preferences & timezones
-  timezone String @default("Asia/Kolkata")
+  timezone          String  @default("Asia/Kolkata")
+  preferredLanguage String?
 
   accounts Account[]
   sessions Session[]

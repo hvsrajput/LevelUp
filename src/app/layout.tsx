@@ -23,13 +23,13 @@ export const metadata: Metadata = {
     "Track your data structures & algorithms practice, get AI-powered suggestions, and level up your problem-solving skills.",
 };
 
-export const viewport: Viewport = { themeColor: "#F3FDE9", viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#000000", viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${plusJakartaSans.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${plusJakartaSans.variable} ${jetbrainsMono.variable} dark h-full antialiased`}
     >
       <head>
         <link rel="preconnect" href="https://avatars.githubusercontent.com" />

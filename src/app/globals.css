@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark *));
 
 @theme inline {
   --color-background: var(--background);
@@ -28,6 +28,7 @@
   /* Level Up Organic Theme Tokens */
   --color-tint: var(--tint);
   --color-tint-muted: var(--tint-muted);
+  --color-muted-tint: var(--tint-muted);
   --color-progress-track: var(--progress-track);
   --color-text-secondary: var(--text-secondary);
   --color-text-muted: var(--text-muted);
@@ -78,113 +79,54 @@
 }
 
 :root {
-  /* Surfaces */
-  --background: #F3FDE9;
-  --foreground: #151E12;
-  --card: #FFFFFF;
-  --card-foreground: #151E12;
-  --popover: #FFFFFF;
-  --popover-foreground: #151E12;
-
-  /* Brand Accents */
-  --primary: #9A4A00;
-  --primary-foreground: #FFFFFF;
-  --secondary: #3c5a28e0;
-  --secondary-foreground: #151E12;
-  --muted: #ECF7E4;
-  --muted-foreground: #5C4A3E;
-  --accent: #ECF7E4;
-  --accent-foreground: #151E12;
-  --destructive: #93000A;
-  --destructive-foreground: #FFFFFF;
-  --border: #DCE8D0;
-  --input: #ECF7E4;
-  --ring: #8C4607;
-
-  /* Custom Stitch Palette Tokens */
-  --tint: #ECF7E4;
-  --tint-muted: #E3EFD8;
-  --progress-track: #DCE8D0;
-  --text-secondary: #5C4A3E;
-  --text-muted: #6B5748;
-
-  --accent-orange: #A64F07;
-  --accent-brown: #8F4E00;
-  --accent-dark: #2A3326;
-
-  --code-bg: #14221A;
-  --code-text: #E8F0DF;
-  --code-accent: #E1AD59;
-  --code-line: #8A9B88;
-
-  --badge-easy-bg: #CAE4BA;
-  --badge-easy-text: #23381C;
-  --badge-medium-bg: #FFEFDA;
-  --badge-medium-text: #4A371C;
-  --badge-hard-bg: #FFDCD8;
-  --badge-hard-text: #990C15;
-  --badge-solved-bg: #D6EEC6;
-  --badge-solved-text: #0F2308;
-
-  --pill-streak-bg: #FFDDAF;
-  --pill-streak-text: #48351A;
-  --pill-sync-bg: #CAE4BA;
-  --pill-sync-text: #172B10;
-  --btn-destructive-bg: #FFDAD6;
-  --btn-destructive-text: #93000A;
-
-  --radius: 0.875rem; /* 14px */
-}
-
-.dark {
   color-scheme: dark;
-  --background: #0B120C;
-  --foreground: #F0F7ED;
-  --card: #121C14;
-  --card-foreground: #F0F7ED;
-  --popover: #121C14;
-  --popover-foreground: #F0F7ED;
+  --background: #000000;
+  --foreground: #F5F3EE;
+  --card: #151515;
+  --card-foreground: #F5F3EE;
+  --popover: #191919;
+  --popover-foreground: #F5F3EE;
 
-  --primary: #E8871E;
-  --primary-foreground: #151E12;
-  --secondary: #1B2A1E;
-  --secondary-foreground: #F0F7ED;
-  --muted: #18251B;
-  --muted-foreground: #C5B7A9;
-  --accent: #1B2A1E;
-  --accent-foreground: #F0F7ED;
-  --destructive: #E05244;
-  --destructive-foreground: #FFFFFF;
-  --border: #233626;
-  --input: #18251B;
-  --ring: #E8871E;
+  --primary: #FFCE43;
+  --primary-foreground: #211A0C;
+  --secondary: #D8CBB5;
+  --secondary-foreground: #F5F3EE;
+  --muted: #202020;
+  --muted-foreground: #C7C2B8;
+  --accent: #29261E;
+  --accent-foreground: #F5F3EE;
+  --destructive: #FDA69F;
+  --destructive-foreground: #2D100E;
+  --border: #3B3B39;
+  --input: #222222;
+  --ring: #FFCE43;
 
-  --tint: #162319;
-  --tint-muted: #1D2D20;
-  --progress-track: #233626;
-  --text-secondary: #C5B7A9;
-  --text-muted: #9E8E81;
+  --tint: #202020;
+  --tint-muted: #2B2B2B;
+  --progress-track: #383838;
+  --text-secondary: #D8CBB5;
+  --text-muted: #B9B4AA;
 
-  --accent-orange: #E8871E;
-  --accent-brown: #A85A14;
-  --accent-dark: #223324;
+  --accent-orange: #FFCE43;
+  --accent-brown: #F8C878;
+  --accent-dark: #28251E;
 
-  --code-bg: #0A110B;
-  --code-text: #E8F0DF;
-  --code-accent: #E1AD59;
-  --code-line: #5B6B58;
+  --code-bg: #0E0E0E;
+  --code-text: #F5F3EE;
+  --code-accent: #FFCE43;
+  --code-line: #9B978B;
 
-  --badge-easy-bg: #1B3519;
-  --badge-easy-text: #7ED669;
+  --badge-easy-bg: #203322;
+  --badge-easy-text: #B5E9AA;
   --badge-medium-bg: #3B2A15;
   --badge-medium-text: #F8B46C;
   --badge-hard-bg: #3D1C1B;
   --badge-hard-text: #F98782;
-  --badge-solved-bg: #1B3519;
-  --badge-solved-text: #7ED669;
+  --badge-solved-bg: #203322;
+  --badge-solved-text: #B5E9AA;
 
-  --pill-streak-bg: #3A2614;
-  --pill-streak-text: #F8B46C;
+  --pill-streak-bg: #362915;
+  --pill-streak-text: #FFE0A0;
   --pill-sync-bg: #1B3519;
   --pill-sync-text: #7ED669;
   --btn-destructive-bg: #3D1C1B;
@@ -201,7 +143,7 @@
     @apply bg-background text-foreground;
   }
   html {
-    @apply font-sans;
+    @apply bg-background font-sans;
     -webkit-tap-highlight-color: rgb(154 74 0 / 18%);
     scroll-padding-block-start: calc(4rem + env(safe-area-inset-top));
   }
@@ -278,4 +220,70 @@
     scroll-behavior: auto !important;
   }
   :where(button, a):active { scale: none !important; }
+}
+
+.landing-hero {
+  position: relative;
+  isolation: isolate;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.landing-hero-grid {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.landing-hero-grid::before,
+.landing-hero-grid::after {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-position: center;
+  background-size: 24px 24px;
+}
+
+.landing-hero-grid::before {
+  content: "";
+  --grid-line: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
+@media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-hero-grid::after {
+    content: "";
+    --grid-line: color-mix(in srgb, var(--primary) 55%, transparent);
+    opacity: 0;
+    mask-image: radial-gradient(
+      circle 190px at var(--grid-x, 50%) var(--grid-y, 50%),
+      black,
+      rgb(0 0 0 / 55%) 45%,
+      transparent 100%
+    );
+    transition: opacity 160ms ease-out;
+  }
+
+  .landing-hero-grid[data-active]::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-preview[data-revealed] {
+    animation: landing-preview-reveal 420ms ease-out both;
+  }
+
+  @keyframes landing-preview-reveal {
+    from {
+      opacity: 0.55;
+      transform: translateY(0.65rem);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }

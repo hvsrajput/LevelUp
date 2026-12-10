@@ -7,6 +7,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { usePreferredLanguage } from "@/lib/use-preferred-language";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,6 +71,7 @@ const CODE_LANGUAGES = [
   { value: "cpp", label: "C++" },
   { value: "go", label: "Go" },
   { value: "rust", label: "Rust" },
+  { value: "csharp", label: "C#" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -85,6 +87,7 @@ export function ProblemForm({
 }: ProblemFormProps) {
   const router = useRouter();
   const effectiveMode = isEdit !== undefined ? (isEdit ? "edit" : "create") : mode;
+  const { preferredLanguage, saveLanguage, saveFailed } = usePreferredLanguage(effectiveMode === "create");
 
   // Resolve initial values from either prop
   const resolvedInit = toFormValues(initialValues ?? initialData);
@@ -109,7 +112,11 @@ export function ProblemForm({
 
   // Code & Language
   const [code, setCode] = useState(resolvedInit.code);
-  const [language, setLanguage] = useState(resolvedInit.language);
+  const [selectedLanguage, setSelectedLanguage] = useState<string | null>(null);
+  const defaultLanguage = effectiveMode === "create" && !baseline.code
+    ? preferredLanguage ?? baseline.language
+    : baseline.language;
+  const language = selectedLanguage ?? defaultLanguage;
 
   // LeetCode Integration
   const [titleSlug, setTitleSlug] = useState(resolvedInit.titleSlug);
@@ -133,7 +140,7 @@ export function ProblemForm({
   const dirty = title !== baseline.title || description !== baseline.description ||
     difficulty !== baseline.difficulty || status !== baseline.status || constraints !== baseline.constraints ||
     timeComplexity !== baseline.timeComplexity || spaceComplexity !== baseline.spaceComplexity ||
-    notes !== baseline.notes || code !== baseline.code || language !== baseline.language ||
+    notes !== baseline.notes || code !== baseline.code || language !== defaultLanguage ||
     titleSlug !== baseline.titleSlug || url !== baseline.url || topics !== baseline.topics ||
     hints !== baseline.hints || testCases !== baseline.testCases || approaches !== baseline.approaches ||
     Boolean(topicInput.trim() || hintInput.trim());
@@ -160,7 +167,7 @@ export function ProblemForm({
     setSpaceComplexity(values.spaceComplexity);
     setNotes(values.notes);
     setCode(values.code);
-    setLanguage(values.language);
+    setSelectedLanguage(values.language);
     setTitleSlug(values.titleSlug);
     setUrl(values.url);
     setTopics(values.topics);
@@ -976,11 +983,18 @@ export function ProblemForm({
             Code Solution (Optional)
           </CardTitle>
           <div className="w-36">
-            <Select value={language} onValueChange={(val) => { if (val) setLanguage(val); }}>
+            <Select items={CODE_LANGUAGES} value={language} onValueChange={(value) => {
+              if (!value) return;
+              setSelectedLanguage(value);
+              saveLanguage(value);
+            }}>
               <SelectTrigger aria-label="Solution Language" className="bg-tint/60 border border-border/70 rounded-lg h-8 text-xs font-medium">
                 <SelectValue placeholder="Language" />
               </SelectTrigger>
               <SelectContent>
+                {!CODE_LANGUAGES.some((option) => option.value === language) && (
+                  <SelectItem value={language}>{language}</SelectItem>
+                )}
                 {CODE_LANGUAGES.map((l) => (
                   <SelectItem key={l.value} value={l.value}>
                     <span translate="no">{l.label}</span>
@@ -991,6 +1005,7 @@ export function ProblemForm({
           </div>
         </CardHeader>
         <CardContent className="space-y-3.5 p-0 pt-3.5 sm:pt-4">
+          {saveFailed && <p role="status" className="text-xs text-secondary">Couldn’t save your language preference.</p>}
           <Textarea
             name="solution-code"
             autoComplete="off"
@@ -998,10 +1013,13 @@ export function ProblemForm({
             spellCheck={false}
             translate="no"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => {
+              setSelectedLanguage(language);
+              setCode(e.target.value);
+            }}
             placeholder={`function solve(nums: number[]): number {\n  // Your implementation…\n}`}
             rows={10}
-            className="border border-[#223528] bg-[#14221A] text-[#E8F0DF] placeholder:text-[#5B6B58] rounded-lg font-mono text-xs leading-relaxed p-3.5 min-h-36"
+            className="border border-border bg-code-bg text-code-text placeholder:text-code-line rounded-lg font-mono text-xs leading-relaxed p-3.5 min-h-36"
           />
         </CardContent>
       </Card>

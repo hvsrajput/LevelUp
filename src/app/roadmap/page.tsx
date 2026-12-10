@@ -515,7 +515,7 @@ export default function RoadmapPage() {
               </div>
               <p className="mt-2.5 text-xs text-secondary flex items-center gap-1">
                 {data.streaks.overall.solvedToday && (
-                  <Check className="h-3.5 w-3.5 text-[#2D6A1E]" />
+                  <Check className="h-3.5 w-3.5 text-badge-solved-text" />
                 )}
                 <span>
                   {data.streaks.overall.solvedToday
@@ -549,7 +549,7 @@ export default function RoadmapPage() {
               </div>
               <p className="mt-2.5 text-xs text-secondary flex items-center gap-1">
                 {data.streaks.roadmap.solvedToday && (
-                  <Check className="h-3.5 w-3.5 text-[#2D6A1E]" />
+                  <Check className="h-3.5 w-3.5 text-badge-solved-text" />
                 )}
                 <span>
                   {data.streaks.roadmap.solvedToday
@@ -608,7 +608,7 @@ export default function RoadmapPage() {
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
                             {dayItem.isCompleted ? (
-                              <CheckCircle2 className="h-4 w-4 text-[#2D6A1E] shrink-0" />
+                              <CheckCircle2 className="h-4 w-4 text-badge-solved-text shrink-0" />
                             ) : (
                               <Circle className="h-4 w-4 text-secondary shrink-0" />
                             )}
@@ -811,7 +811,7 @@ export default function RoadmapPage() {
                               </span>
 
                               {isDone ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2D6A1E]">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-badge-solved-text">
                                   <Check className="h-3.5 w-3.5" />
                                   <span>Done</span>
                                 </span>
@@ -820,7 +820,7 @@ export default function RoadmapPage() {
                                   Today
                                 </span>
                               ) : isOverdue ? (
-                                <span className="text-[11px] font-bold text-[#B54708] uppercase tracking-wide">
+                                <span className="text-[11px] font-bold text-accent-orange uppercase tracking-wide">
                                   Overdue
                                 </span>
                               ) : (

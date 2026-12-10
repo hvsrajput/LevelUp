@@ -5,6 +5,7 @@
 "use client";
 
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { usePreferredLanguage } from "@/lib/use-preferred-language";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,11 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SUPPORTED_LANGUAGES, type CreateSubmissionInput } from "@/lib/validators/submission";
 import { Loader2, Send, CheckCircle2, RotateCcw } from "lucide-react";
+
+const languageOptions = SUPPORTED_LANGUAGES.map((value) => ({
+  value,
+  label: value === "csharp" ? "C#" : value.toUpperCase(),
+}));
 
 const STARTER_CODE: Record<string, string> = {
   python: `class Solution:
@@ -84,8 +90,11 @@ interface CodeEditorProps {
 }
 
 export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) {
-  const [language, setLanguage] = useState<string>("python");
-  const [code, setCode] = useState<string>(STARTER_CODE.python);
+  const { preferredLanguage, saveLanguage, saveFailed } = usePreferredLanguage();
+  const [selectedLanguage, setSelectedLanguage] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const language = selectedLanguage ?? preferredLanguage ?? "python";
+  const code = draft ?? STARTER_CODE[language];
   const [runtime, setRuntime] = useState<string>("");
   const [memory, setMemory] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
@@ -99,13 +108,14 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
 
   function handleLanguageChange(newLang: string | null) {
     if (!newLang) return;
-    setLanguage(newLang);
+    setSelectedLanguage(newLang);
+    saveLanguage(newLang);
     // If the code is currently blank or matching another starter template, replace with the new template
     const isDefaultTemplate = Object.values(STARTER_CODE).some(
       (starter) => starter.trim() === code.trim()
     );
     if (!code.trim() || isDefaultTemplate) {
-      setCode(STARTER_CODE[newLang] || "");
+      setDraft(null);
     }
   }
 
@@ -118,7 +128,8 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
       const end = target.selectionEnd;
 
       const updated = code.substring(0, start) + "    " + code.substring(end);
-      setCode(updated);
+      setSelectedLanguage(language);
+      setDraft(updated);
 
       requestAnimationFrame(() => {
         target.selectionStart = target.selectionEnd = start + 4;
@@ -181,14 +192,14 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
       <CardHeader className="flex flex-row items-center justify-between pb-2.5 p-0">
         <CardTitle className="text-sm font-bold text-foreground">Record Solution</CardTitle>
         <div className="flex items-center gap-2">
-          <Select value={language} onValueChange={handleLanguageChange}>
+          <Select items={languageOptions} value={language} onValueChange={handleLanguageChange}>
             <SelectTrigger aria-label="Language" className="w-[130px] text-xs h-8 bg-tint/60 border border-border/70 rounded-lg">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <SelectItem key={lang} value={lang}>
-                  {lang.toUpperCase()}
+              {languageOptions.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -199,7 +210,7 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
             size="sm"
             onClick={() => {
               if (code === (STARTER_CODE[language] || "") || window.confirm("Replace your code with the starter template?")) {
-                setCode(STARTER_CODE[language] || "");
+                setDraft(null);
               }
             }}
             aria-label="Reset to Starter Template"
@@ -211,18 +222,19 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
       </CardHeader>
       <CardContent className="p-0 pt-3">
         <form onSubmit={handleSubmit} className="space-y-3.5">
+        {saveFailed && <p role="status" className="text-xs text-secondary">Couldn’t save your language preference.</p>}
         {error && (
-          <div className="rounded-lg bg-[#FFDDD8] p-2.5 text-xs font-semibold text-[#B42318]">
+          <div className="rounded-lg bg-btn-destructive-bg p-2.5 text-xs font-semibold text-btn-destructive-text">
             {error}
           </div>
         )}
-        <div role="status" className={successMsg ? "flex items-center gap-2 rounded-lg bg-[#D6EEC6] p-2.5 text-xs font-semibold text-badge-solved-text" : "sr-only"}>
+        <div role="status" className={successMsg ? "flex items-center gap-2 rounded-lg bg-badge-solved-bg p-2.5 text-xs font-semibold text-badge-solved-text" : "sr-only"}>
           {successMsg && <CheckCircle2 className="h-4 w-4" />}
           {successMsg}
         </div>
 
         {/* Code Editor */}
-        <div className="relative rounded-lg border border-[#223528] bg-[#14221A] overflow-hidden focus-within:ring-2 focus-within:ring-accent-orange/40">
+        <div className="relative rounded-lg border border-border bg-code-bg overflow-hidden focus-within:ring-2 focus-within:ring-ring/40">
           <Textarea
             name="solution-code"
             autoComplete="off"
@@ -230,10 +242,13 @@ export function CodeEditor({ problemId, onSubmissionCreated }: CodeEditorProps) 
             aria-label="Solution Code"
             aria-describedby="solution-keyboard-help"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => {
+              setSelectedLanguage(language);
+              setDraft(e.target.value);
+            }}
             onKeyDown={handleKeyDown}
             rows={14}
-            className="border-0 bg-transparent font-mono text-xs text-[#E8F0DF] placeholder:text-[#5B6B58] leading-relaxed focus-visible:ring-0 resize-y p-3.5"
+            className="border-0 bg-transparent font-mono text-xs text-code-text placeholder:text-code-line leading-relaxed focus-visible:ring-0 resize-y p-3.5"
             placeholder="Write your solution here…"
             spellCheck={false}
           />

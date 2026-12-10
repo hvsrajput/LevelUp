@@ -496,7 +496,7 @@ function CustomRoadmapBuilderModal({
           {showConfirmArchive && (
             <div className="rounded-xl border border-[#8F4A0B]/30 bg-[#FFE5C4]/40 p-3.5 space-y-2.5">
               <div className="flex items-start gap-2.5">
-                <AlertCircle className="h-4 w-4 text-[#8F4A0B] shrink-0 mt-0.5" />
+                <AlertCircle className="h-4 w-4 text-accent-brown shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
                   <h3 id="roadmap-archive-confirm" tabIndex={-1} className="text-xs font-bold text-foreground">
                     Replace Active Roadmap?
@@ -653,7 +653,7 @@ function CustomRoadmapBuilderModal({
                               />
 
                               {headerWarnings.length > 0 && (
-                                <p className="text-[10px] text-[#8F4A0B] leading-tight">
+                                <p className="text-[10px] text-accent-brown leading-tight">
                                   Warning: Header-like line treated as question.
                                 </p>
                               )}
@@ -821,7 +821,7 @@ function CustomRoadmapBuilderModal({
                 {resolvedDraft.totals.suggested > 0 && (
                   <>
                     <span>•</span>
-                    <span className="text-[#8F4A0B] font-semibold">
+                    <span className="text-accent-brown font-semibold">
                       {resolvedDraft.totals.suggested} suggestions
                     </span>
                   </>
@@ -932,7 +932,7 @@ function renderPreviewTree(
                               variant="outline"
                               className={`text-[10px] px-1.5 py-0 rounded ${
                                 q.matchSource === "user"
-                                  ? "border-border/70 text-[#2D6A1E] bg-tint/60"
+                                  ? "border-border/70 text-badge-solved-text bg-tint/60"
                                   : "border-border/70 text-secondary bg-tint/60"
                               }`}
                             >

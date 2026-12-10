@@ -15,7 +15,7 @@ const buttonVariants = cva(
         outline:
           "border border-border/80 bg-card hover:bg-tint text-foreground font-medium",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-tint-muted/80 border border-transparent font-medium",
+          "bg-tint text-foreground hover:bg-tint-muted/80 border border-transparent font-medium",
         dark:
           "bg-accent-dark text-white hover:bg-accent-dark/90 font-semibold border border-transparent",
         ghost:

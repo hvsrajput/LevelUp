@@ -113,7 +113,7 @@ export function PatternSuggestions({
                 >
                   {isAccepted ? (
                     <>
-                      <Check className="h-3 w-3 text-[#2D6A1E]" />
+                      <Check className="h-3 w-3 text-badge-solved-text" />
                       {topic}
                     </>
                   ) : (
@@ -231,7 +231,7 @@ export function PatternSuggestions({
                   >
                     {isAccepted ? (
                       <>
-                        <Check className="mr-1 h-3 w-3 text-[#2D6A1E]" />
+                        <Check className="mr-1 h-3 w-3 text-badge-solved-text" />
                         Added
                       </>
                     ) : (
