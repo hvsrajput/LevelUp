@@ -222,6 +222,82 @@
   :where(button, a):active { scale: none !important; }
 }
 
+.landing-page {
+  --landing-arc-height: clamp(3.5rem, 7vw, 6.5rem);
+  --landing-arc-inset: env(safe-area-inset-bottom, 0px);
+  padding-bottom: calc(var(--landing-arc-height) + var(--landing-arc-inset));
+}
+
+.landing-account-arc {
+  position: fixed;
+  z-index: 30;
+  inset: auto 0 0;
+  height: calc(var(--landing-arc-height) + var(--landing-arc-inset) + 1.75rem);
+  overflow: clip;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.landing-account-arc::before {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  left: 50%;
+  width: clamp(132%, 122% + 8rem, 155%);
+  height: calc(var(--landing-arc-height) * 3.4 + var(--landing-arc-inset));
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--tint), var(--card) 37%, var(--code-bg) 78%);
+  box-shadow: 0 -0.8rem 1.7rem rgb(255 255 255 / 5%), 0 -0.2rem 0.75rem rgb(0 0 0 / 67%);
+}
+
+.landing-account-button {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--landing-arc-inset) + max(0.5rem, (var(--landing-arc-height) - 2.5rem) / 2));
+  transform: translateX(-50%);
+}
+
+a.landing-account-button {
+  pointer-events: auto;
+}
+
+.landing-feature-art[data-palette="problems"] {
+  --sample-surface: #12282a;
+  --sample-layer: #173c38;
+  --sample-heading: #1c4942;
+  --sample-border: #397666;
+  --sample-accent: #b2efd5;
+  --sample-chip: #224d44;
+}
+
+.landing-feature-art[data-palette="hints"] {
+  --sample-surface: #242345;
+  --sample-layer: #191c34;
+  --sample-heading: #39396e;
+  --sample-border: #6a68ae;
+  --sample-accent: #ddd6ff;
+  --sample-chip: #423b70;
+}
+
+.landing-feature-art[data-palette="roadmap"] {
+  --sample-surface: #392126;
+  --sample-layer: #302717;
+  --sample-heading: #674031;
+  --sample-border: #97704c;
+  --sample-accent: #ffd6a5;
+  --sample-chip: #633e29;
+}
+
+.landing-feature-art[data-palette="groups"] {
+  --sample-surface: #162f47;
+  --sample-layer: #29315a;
+  --sample-heading: #254768;
+  --sample-border: #4577a3;
+  --sample-accent: #bbdefe;
+  --sample-chip: #25496b;
+}
+
 .landing-hero {
   position: relative;
   isolation: isolate;

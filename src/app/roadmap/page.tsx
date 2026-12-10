@@ -58,12 +58,16 @@ import type { RoadmapDraft } from "@/lib/custom-roadmap/types";
 import { CustomRoadmapBuilder } from "@/components/custom-roadmap-builder";
 import { RoadmapImportPreviewDialog } from "@/components/roadmap/roadmap-import-preview-dialog";
 
+const completedCardClasses = "border-primary/20 bg-accent";
+
 function RoadmapProblemRow({
   problem,
   compact = false,
+  completed = false,
 }: {
   problem: RoadmapProblemStatus;
   compact?: boolean;
+  completed?: boolean;
 }) {
   const difficulty = problem.difficulty.toLowerCase() as "easy" | "medium" | "hard";
   return (
@@ -82,7 +86,7 @@ function RoadmapProblemRow({
       {compact ? (
         <span className="shrink-0 text-[11px] font-medium text-secondary">{difficulty}</span>
       ) : (
-        <Badge variant={difficulty} className="shrink-0 px-1.5 py-0 text-xs font-semibold">
+        <Badge variant={completed && difficulty === "easy" ? "default" : difficulty} className="shrink-0 px-1.5 py-0 text-xs font-semibold">
           {problem.difficulty}
         </Badge>
       )}
@@ -570,7 +574,7 @@ export default function RoadmapPage() {
                   <CardTitle className="text-base font-bold text-foreground flex flex-wrap items-center gap-2">
                     Today’s Roadmap Questions
                     {data.todayItems.length > 0 && data.todayItems.every((i) => i.isCompleted) && (
-                      <Badge variant="solved" className="gap-1 text-xs font-semibold">
+                      <Badge className="gap-1 text-xs font-semibold">
                         <CheckCircle2 className="h-3 w-3" />
                           Day Completed!
                         </Badge>
@@ -600,7 +604,7 @@ export default function RoadmapPage() {
                       key={dayItem.id}
                       className={`rounded-lg border p-3.5 sm:p-4 transition-colors ${
                         dayItem.isCompleted
-                          ? "border-[#2D6A1E]/30 bg-[#D6EEC6]/15"
+                          ? completedCardClasses
                           : "border-border/70 bg-card hover:border-accent-orange/40"
                       }`}
                     >
@@ -608,7 +612,7 @@ export default function RoadmapPage() {
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
                             {dayItem.isCompleted ? (
-                              <CheckCircle2 className="h-4 w-4 text-badge-solved-text shrink-0" />
+                              <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
                             ) : (
                               <Circle className="h-4 w-4 text-secondary shrink-0" />
                             )}
@@ -626,7 +630,11 @@ export default function RoadmapPage() {
                       {/* Problems in this day item */}
                       <div className="mt-3 pt-3 border-t border-border/50 space-y-2 pl-0 sm:pl-6">
                         {dayItem.problems.map((problem) => (
-                          <RoadmapProblemRow key={problem.userProblemId || problem.title} problem={problem} />
+                          <RoadmapProblemRow
+                            key={problem.userProblemId || problem.title}
+                            problem={problem}
+                            completed={dayItem.isCompleted}
+                          />
                         ))}
                       </div>
                     </div>
@@ -743,9 +751,9 @@ export default function RoadmapPage() {
                     {/* Right: Status Pill + Expand/Collapse Chevron */}
                     <div className="flex items-center gap-2">
                       {week.isWeekCompleted ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#D6EEC6] text-[#2D6A1E] border border-[#2D6A1E]/30">
+                        <Badge className="gap-1 py-1 text-xs font-semibold">
                           Completed
-                        </span>
+                        </Badge>
                       ) : week.weekNumber === data.currentWeekNumber ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-pill-streak-bg text-pill-streak-text border border-accent-orange/20">
                           &rarr; Current Level
@@ -790,9 +798,8 @@ export default function RoadmapPage() {
                         const isDone = dayItem.isCompleted;
                         const isOverdue = dayItem.isOverdue;
 
-                        // Subtle status style: Done (soft green tint), Today (orange outline), Overdue (soft amber tint), Upcoming (neutral)
                         const statusCardClass = isDone
-                          ? "bg-[#D6EEC6]/25 border-[#2D6A1E]/30"
+                          ? completedCardClasses
                           : isToday
                           ? "bg-card border-accent-orange ring-1 ring-accent-orange/40 shadow-xs"
                           : isOverdue
@@ -811,7 +818,7 @@ export default function RoadmapPage() {
                               </span>
 
                               {isDone ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-badge-solved-text">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary">
                                   <Check className="h-3.5 w-3.5" />
                                   <span>Done</span>
                                 </span>
