@@ -22,19 +22,3 @@ export function LandingAccountAction() {
     </div>
   );
 }
-
-export function LandingFeatureLabel({ title }: { title: string }) {
-  const { status } = useSession();
-
-  if (status !== "authenticated") return title;
-
-  return (
-    <Link
-      href="/problems"
-      aria-label={`${title} – open My Problems`}
-      className="rounded-sm hover:underline hover:underline-offset-2"
-    >
-      {title} <span aria-hidden="true">→</span>
-    </Link>
-  );
-}

@@ -17,8 +17,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Code2, LogOut, User, Users, Map, BookOpen, Settings } from "lucide-react";
+import { LogOut, User, Users, Map, BookOpen, Settings } from "lucide-react";
 import { NavbarStreakBadge } from "@/components/navbar-streak-badge";
+import { NavbarWordmark } from "@/components/navbar-wordmark";
 import { TimezoneSync } from "@/components/timezone-sync";
 import { TimezoneSettingsDialog } from "@/components/timezone-settings-dialog";
 import { cn } from "@/lib/utils";
@@ -41,20 +42,7 @@ export function Navbar() {
       <TimezoneSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <nav className="sticky top-0 z-40 border-b border-border/60 bg-card pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          {/* Logo / Brand */}
-          <Link href="/" className="flex items-center gap-2.5 group rounded-md hover:text-primary">
-            <div className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-primary text-primary-foreground motion-safe:transition-transform motion-safe:group-hover:scale-105">
-              <Code2 className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-base font-extrabold tracking-tight text-foreground leading-tight" translate="no">
-                Level Up
-              </span>
-              <span className="text-[10px] font-semibold tracking-wider text-text-muted uppercase leading-none">
-                DSA Mastery
-              </span>
-            </div>
-          </Link>
+          <NavbarWordmark />
 
           {/* Navigation Links */}
           <div className="hidden items-center gap-1.5 md:flex">

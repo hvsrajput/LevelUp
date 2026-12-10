@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { LandingFeatureLabel } from "@/components/landing-account";
 
 export function LandingFeatures() {
   return (
@@ -132,7 +131,7 @@ function FeatureCard({
     >
       <div className="px-5 pt-5">
         <h3 className="mb-2.5 inline-block rounded-full bg-accent px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-primary">
-          <LandingFeatureLabel title={title} />
+          {title}
         </h3>
         <p className="max-w-[43ch] text-sm leading-snug text-text-secondary">{description}</p>
       </div>

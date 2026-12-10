@@ -17,7 +17,7 @@ type SharedProblemPage = {
 };
 
 function ProblemTitle({ problem }: { problem: SharedProblemRow }) {
-  const className = "rounded-sm font-semibold underline underline-offset-2 [overflow-wrap:anywhere] hover:text-primary";
+  const className = "rounded-sm font-semibold [overflow-wrap:anywhere] hover:text-primary";
   if (problem.myProblemId) {
     return <Link href={`/problems/${problem.myProblemId}`} className={className}>{problem.title}</Link>;
   }
