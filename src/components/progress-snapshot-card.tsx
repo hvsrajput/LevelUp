@@ -197,7 +197,7 @@ export function ProgressSnapshotCard() {
               {/* Progress Bar */}
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted-tint">
                 <div
-                  className="h-full rounded-full bg-accent-green origin-left w-full transition-transform duration-500" style={{ transform: `scaleX(${snapshot.percentage / 100})` }}
+                  className="h-full rounded-full bg-accent-orange origin-left w-full transition-transform duration-500" style={{ transform: `scaleX(${snapshot.percentage / 100})` }}
                 />
               </div>
             </div>
